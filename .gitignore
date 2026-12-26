@@ -1,0 +1,14 @@
+.DS_Store
+node_modules/
+*.log
+*.tmp
+*.bak-*
+client-identity.json
+approval.key
+*.app/
+/dist/
+/graft/
+*.tgz
+.env
+.env.*
+.cache/

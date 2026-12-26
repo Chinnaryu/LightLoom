@@ -1,0 +1,17 @@
+# 변경 이력 (CHANGELOG.md)
+
+## [1.0.0] - 2026-12-26
+
+### 주요 기능
+- **모듈형 아키텍처**: `server.mjs`, `mcp-entry.mjs` 및 `src/config`, `src/logging`, `src/validation`, `src/controller`, `src/permissions`, `src/transactions`, `src/tools`, `src/server`, `src/studio` 구조화.
+- **제로 의존성 WebSocket & MCP STDIO 서버**: Node.js 22+ 내장 `WebSocket`과 JSON-RPC 2.0 STDIO(`2024-11-05`, `2025-03-26`, `2025-06-18`) 구현.
+- **26개 검증된 MCP 도구**:
+  - 연결/진단(5): `lr_status`, `lr_connect`, `lr_disconnect`, `lr_get_version`, `lr_get_capabilities`
+  - 조회(5): `lr_get_current_photo`, `lr_list_parameters`, `lr_get_parameter_range`, `lr_get_values`, `lr_get_adjustments`
+  - 보정/복구(6): `lr_preview_edit_plan`, `lr_apply_edit_plan`, `lr_set_values`, `lr_create_snapshot`, `lr_restore_snapshot`, `lr_get_edit_history`
+  - 기능 조작(7): `lr_quick_action`, `lr_presets_and_profiles`, `lr_masking`, `lr_crop_and_geometry`, `lr_remove_and_heal`, `lr_rate_and_organize`, `lr_view_and_tool`
+  - 화면 표시/채팅(3): `lr_cursor_focus`, `lr_chat_post`, `lr_chat_read`
+- **LightLoom macOS 동반 앱 (`studio/room`)**: Lightroom 우측 레일 도킹 단체 AI 채팅 패널, 4-AI 개별 마우스 포인터 오버레이, 레퍼런스 이미지 첨부 및 macOS 승인 기반 보정 적용.
+- **보안 및 승인 체계**: 기본 읽기 전용 모드, 루프백 강제, 명령 허용 목록 + 도구별 액션 `Set` 검증, `Temperature` 단위 불일치 차단, macOS 네이티브 대화상자 및 HMAC-SHA256 일회용 CLI 승인 영수증, 교차 클라이언트 원자적 파일 락, 사전 스냅샷 및 실패 시 자동 롤백.
+- **운영 및 배포 스크립트**: `scripts/install.sh` (7개 클라이언트 지원), `scripts/uninstall.sh`, `scripts/doctor.sh`, `scripts/approve-plan.mjs`, `scripts/manage-client-configs.mjs`, `scripts/build-release.sh`.
+- **자동화 테스트 스위트**: 단위, 모의 WebSocket 통합, MCP STDIO 종단간, 보안, 호환성, LightLoom 채팅 앱 테스트 포함.

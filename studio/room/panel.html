@@ -1,0 +1,1726 @@
+<!doctype html>
+<html lang="ko" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>LightLoom · 단체 채팅</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --base: #1b1c1e;
+        --top: #202123;
+        --field: #27292c;
+        --ink: #f1f2f4;
+        --soft: #c9cbd0;
+        --dim: #a5a9b2;
+        --line: #37393e;
+        --blue: #a6ceff;
+        --blue-bg: #283b51;
+        --negative: #ffb593;
+        --codex: #83decb;
+        --claude: #ffad88;
+        --antigravity: #c5aeff;
+        font:
+          100%/1.5 -apple-system,
+          BlinkMacSystemFont,
+          'Apple SD Gothic Neo',
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      ::selection {
+        background: #335c8c;
+        color: white;
+      }
+      body {
+        margin: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--base);
+        color: var(--ink);
+        font-size: 0.875rem;
+        letter-spacing: -0.01em;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+      }
+      svg {
+        display: block;
+        flex: none;
+      }
+      .ico {
+        width: 18px;
+        height: 18px;
+        stroke: currentColor;
+        stroke-width: 1.65;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+      }
+      button,
+      textarea {
+        font: inherit;
+        letter-spacing: inherit;
+        color: inherit;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border: 0;
+        background: none;
+        padding: 0;
+        cursor: pointer;
+        line-height: 1.4;
+        border-radius: 6px;
+        transition:
+          background 0.16s,
+          color 0.16s;
+      }
+      button:disabled {
+        cursor: default;
+      }
+      button:enabled:hover {
+        color: var(--ink);
+        background: #ffffff0d;
+      }
+      button:enabled:active {
+        background: #ffffff19;
+      }
+      button:focus-visible,
+      label:has(input:focus-visible) {
+        outline: 2px solid var(--blue);
+        outline-offset: 1px;
+      }
+      button svg {
+        pointer-events: none;
+      }
+      p,
+      h1,
+      h2,
+      ul {
+        padding: 0;
+        margin: 0;
+      }
+      p {
+        text-wrap: pretty;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        flex: none;
+        padding: 0 12px 0 17px;
+        height: 52px;
+        gap: 3px;
+        background: var(--top);
+      }
+      header strong {
+        font-size: 1rem;
+        font-weight: 650;
+        letter-spacing: -0.035em;
+        margin: 0 auto 0 5px;
+      }
+      .brand {
+        width: 23px;
+        height: 23px;
+        color: var(--blue);
+      }
+      .tool {
+        width: 28px;
+        height: 28px;
+        color: var(--dim);
+      }
+      #status {
+        font-size: 0.75rem;
+        gap: 6px;
+        padding: 0 8px;
+        min-height: 28px;
+        color: var(--soft);
+        font-variant-numeric: tabular-nums;
+      }
+      #status::before {
+        content: '';
+        display: block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #a5a9b2;
+      }
+      #status.ok::before {
+        background: var(--codex);
+      }
+      #status.failed::before {
+        background: var(--negative);
+      }
+      #info[aria-expanded='true'] {
+        background: var(--line);
+        color: var(--ink);
+      }
+      #guide {
+        position: absolute;
+        top: 46px;
+        right: 11px;
+        z-index: 8;
+        padding: 17px 18px;
+        width: min(316px, calc(100% - 22px));
+        max-height: calc(100vh - 68px);
+        overflow: auto;
+        background: #303236;
+        border-radius: 13px;
+        box-shadow: 0 12px 35px #0008;
+        font-size: 0.8125rem;
+        color: #e2e4e8;
+      }
+      #guide h2 {
+        font-size: 0.875rem;
+        margin-bottom: 6px;
+        color: var(--ink);
+      }
+      #guide p + p {
+        margin-top: 10px;
+      }
+      #guide button {
+        margin-top: 12px;
+        color: var(--blue);
+        min-height: 25px;
+        float: right;
+        padding: 0 5px;
+      }
+      #guide b {
+        color: var(--blue);
+        font-weight: 550;
+      }
+      #participants {
+        padding: 5px 14px 12px;
+        flex: none;
+        background: var(--top);
+        border-bottom: 1px solid var(--line);
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      #participants .row {
+        height: 26px;
+        padding: 0 3px;
+        font-weight: 500;
+        font-size: 0.75rem;
+        color: var(--dim);
+        margin-bottom: 5px;
+      }
+      #all {
+        font-weight: 500;
+        font-size: 0.75rem;
+        padding: 4px 6px;
+        margin-right: -6px;
+        color: var(--blue);
+      }
+      #people {
+        display: grid;
+        grid-template-columns: 0.85fr 1.12fr 1.12fr;
+        gap: 5px;
+        min-height: 35px;
+      }
+      #people:empty {
+        background: var(--field);
+        border-radius: 7px;
+      }
+      .codex {
+        --tone: var(--codex);
+      }
+      .claude {
+        --tone: var(--claude);
+      }
+      .antigravity {
+        --tone: var(--antigravity);
+      }
+      .studio {
+        --tone: var(--blue);
+      }
+      .agent-icon {
+        width: 18px;
+        height: 18px;
+        color: var(--tone);
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        flex: none;
+      }
+      .agent-icon .ico {
+        width: 100%;
+        height: 100%;
+      }
+      .person {
+        position: relative;
+        gap: 5px;
+        color: var(--soft);
+        font-weight: 550;
+        font-size: 0.8125rem;
+        letter-spacing: -0.022em;
+        padding: 7px 3px;
+        border-radius: 8px;
+        box-shadow: inset 0 0 0 1px #414348;
+      }
+      .person[aria-pressed='true'] {
+        background: color-mix(in srgb, var(--tone) 10%, var(--top));
+        color: var(--ink);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 74%, var(--top));
+      }
+      .person .choice {
+        display: none;
+        width: 14px;
+        height: 14px;
+        position: absolute;
+        top: -5px;
+        right: 0;
+        border-radius: 50%;
+        background: var(--tone);
+        color: #151719;
+        box-shadow: 0 0 0 2px var(--top);
+      }
+      .person[aria-pressed='true'] .choice {
+        display: grid;
+        place-items: center;
+      }
+      .choice svg {
+        width: 12px;
+        height: 12px;
+        stroke-width: 2.6;
+      }
+      .person:disabled:not(.explicit) {
+        color: var(--dim);
+        box-shadow: none;
+      }
+      .person:disabled:not(.explicit) .agent-icon {
+        color: var(--dim);
+      }
+      .person small {
+        display: block;
+        font-size: 0.75rem;
+        font-weight: 400;
+      }
+      #stage {
+        flex: 1;
+        position: relative;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      main {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-gutter: auto;
+        scrollbar-color: #585b63 transparent;
+        flex: 1;
+        min-height: 0;
+      }
+      #intro {
+        min-height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 22px 0 36px;
+      }
+      #threads {
+        width: 100%;
+        height: auto;
+        max-height: 158px;
+        margin: 0 0 10px;
+        pointer-events: none;
+      }
+      #intro h1 {
+        text-align: center;
+        text-wrap: balance;
+        font-size: 1.375rem;
+        line-height: 1.38;
+        font-weight: 650;
+        letter-spacing: -0.036em;
+      }
+      #intro p {
+        width: 100%;
+        color: var(--dim);
+        font-size: 0.8125rem;
+        line-height: 1.65;
+        margin: 8px auto 0;
+        text-align: center;
+        padding: 0 12px;
+      }
+      #ideas {
+        margin: 28px 24px 0;
+      }
+      .example {
+        width: 100%;
+        justify-content: flex-start;
+        min-height: 51px;
+        text-align: start;
+        gap: 12px;
+        border-radius: 0;
+        line-height: 1.48;
+        color: #d7d9df;
+        padding: 12px 2px;
+        font-size: 0.875rem;
+        letter-spacing: -0.015em;
+      }
+      .example + .example {
+        border-top: 1px solid var(--line);
+      }
+      .example .ico:first-child {
+        color: var(--dim);
+        width: 19px;
+        height: 19px;
+      }
+      .example .ico:last-child {
+        margin-left: auto;
+        color: var(--dim);
+        width: 16px;
+        height: 16px;
+      }
+      .example:enabled:hover {
+        background: none;
+        color: var(--blue);
+      }
+      .example:enabled:hover .ico {
+        color: var(--blue);
+      }
+      #feed {
+        padding: 0 17px 22px;
+      }
+      #feed:empty {
+        display: none;
+      }
+      article {
+        margin-top: 23px;
+      }
+      .author {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--ink);
+        font-weight: 600;
+        font-size: 0.875rem;
+        margin-bottom: 7px;
+      }
+      .author .agent-icon {
+        width: 21px;
+        height: 21px;
+      }
+      time,
+      .meta,
+      .note {
+        font-size: 0.75rem;
+        color: var(--dim);
+        font-weight: 400;
+        line-height: 1.5;
+        font-variant-numeric: tabular-nums;
+      }
+      time {
+        margin-left: auto;
+        white-space: nowrap;
+      }
+      .prose {
+        white-space: pre-wrap;
+        font-size: 0.9375rem;
+        letter-spacing: -0.012em;
+        line-height: 1.7;
+        color: #e1e3e8;
+        text-align: start;
+        overflow-wrap: anywhere;
+        word-break: keep-all;
+      }
+      .prose code {
+        font:
+          0.8125rem/1.55 ui-monospace,
+          monospace;
+        background: #ffffff0f;
+        padding: 2px 4px;
+        border-radius: 4px;
+        color: #dfebff;
+      }
+      .prose b {
+        color: #fafbfc;
+        font-weight: 650;
+      }
+      article.user {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+      }
+      .user .prose {
+        background: #293b50;
+        color: #eef6ff;
+        padding: 10px 14px;
+        border-radius: 16px 16px 4px 16px;
+        max-width: 91%;
+        line-height: 1.58;
+      }
+      .meta {
+        display: flex;
+        gap: 6px;
+        align-items: baseline;
+        text-align: end;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        max-width: 100%;
+      }
+      .meta time {
+        margin: 0;
+      }
+      .problem .prose {
+        color: var(--negative);
+        font-size: 0.875rem;
+      }
+      .plan {
+        background: #232528;
+        border-radius: 12px;
+        padding: 14px;
+        margin-top: 16px;
+      }
+      .plan table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 8px 0 12px;
+        font-size: 0.8125rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .plan td,
+      .plan th {
+        border-bottom: 1px solid #393c42;
+        text-align: right;
+        line-height: 1.5;
+        padding: 7px 0 7px 8px;
+        font-weight: 450;
+      }
+      .plan th {
+        padding-left: 0;
+        text-align: left;
+        color: var(--soft);
+      }
+      .plan td:last-child {
+        color: var(--blue);
+        font-weight: 600;
+      }
+      .plan td:nth-child(2) {
+        color: var(--dim);
+      }
+      .action {
+        padding: 7px 10px;
+        border-radius: 7px;
+        margin-top: 10px;
+        background: var(--blue-bg);
+        color: var(--blue);
+        font-size: 0.8125rem;
+        font-weight: 550;
+      }
+      .action:disabled {
+        background: var(--line);
+        color: var(--dim);
+      }
+      #latest {
+        align-self: center;
+        flex: none;
+        min-height: 30px;
+        padding: 0 12px;
+        margin: 6px 0 0;
+        font-size: 0.8125rem;
+        color: var(--blue);
+        background: #292e35;
+        border-radius: 16px;
+      }
+      #latest:hover {
+        background: #474b52;
+      }
+      #working,
+      #notice {
+        flex: none;
+        padding: 9px 17px;
+        max-height: 22vh;
+        overflow: auto;
+        font-size: 0.8125rem;
+        color: var(--soft);
+      }
+      #working:empty,
+      #notice:empty {
+        display: none;
+      }
+      #notice {
+        color: var(--negative);
+        background: #372b27;
+      }
+      #working::before {
+        content: '';
+        vertical-align: middle;
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        margin-right: 9px;
+        background: var(--blue);
+      }
+
+      footer {
+        padding: 10px 13px 12px;
+        flex: none;
+        background: var(--base);
+      }
+      .entry {
+        background: var(--field);
+        border: 1px solid #46494e;
+        border-radius: 15px;
+        padding: 11px 10px 9px;
+        transition: border-color 0.16s;
+      }
+      .entry:focus-within {
+        border-color: #83afe2;
+      }
+      textarea {
+        display: block;
+        resize: none;
+        outline: none;
+        appearance: none;
+        border: 0;
+        width: 100%;
+        min-height: 46px;
+        max-height: min(132px, 22vh);
+        background: transparent;
+        font-size: 0.90625rem;
+        padding: 2px 3px;
+        caret-color: var(--blue);
+        line-height: 1.5;
+      }
+      textarea::placeholder {
+        color: #acafb7;
+        opacity: 1;
+      }
+      .bar {
+        display: flex;
+        gap: 3px;
+        align-items: center;
+        margin-top: 10px;
+      }
+      .bar .option,
+      #guide label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        padding: 6px 8px;
+        min-height: 32px;
+        color: var(--soft);
+        cursor: pointer;
+      }
+      #guide label {
+        margin: 8px 0;
+        background: var(--field);
+      }
+      #guide input {
+        accent-color: var(--blue);
+        margin: 0 3px 0 0;
+      }
+      .option .ico {
+        width: 17px;
+        height: 17px;
+        stroke-width: 1.8;
+      }
+      #attach[aria-pressed='true'] {
+        color: var(--blue);
+        background: var(--blue-bg);
+      }
+      #reference {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 2px 3px 11px;
+      }
+      #thumbnail {
+        width: 60px;
+        height: 52px;
+        border-radius: 7px;
+        object-fit: contain;
+        background: var(--base);
+      }
+      #reference b {
+        font-size: 13px;
+        font-weight: 550;
+      }
+      #dimensions {
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      #remove,
+      #done {
+        margin-left: auto;
+        width: 30px;
+        height: 30px;
+        color: var(--soft);
+      }
+      #edits {
+        width: calc(100% - 28px);
+        color: var(--ink);
+        background: var(--top);
+        max-height: 80vh;
+        padding: 0;
+        border: 1px solid #424449;
+        border-radius: 16px;
+        box-shadow: 0 12px 32px #0006;
+        overflow: auto;
+      }
+      #edits::backdrop {
+        background: #08090b91;
+      }
+      #edits h2 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        position: sticky;
+        top: 0;
+        background: var(--top);
+        z-index: 1;
+        padding: 12px 12px 12px 17px;
+        font-size: 15px;
+        font-weight: 600;
+        border-bottom: 1px solid var(--line);
+      }
+      #rows {
+        padding: 0 17px 8px;
+      }
+      #rows .plan {
+        padding: 14px 0;
+        margin: 0;
+        background: none;
+        border-radius: 0;
+        font-size: 13px;
+      }
+      #rows .plan + .plan {
+        border-top: 1px solid var(--line);
+      }
+      #rows time {
+        margin-left: auto;
+        color: var(--dim);
+        font-size: 12px;
+      }
+      #rows table {
+        margin: 5px 0 0;
+      }
+      #rows th,
+      #rows td {
+        border: none;
+        padding-block: 3px;
+      }
+      #rows p {
+        color: var(--dim);
+        padding: 28px 0;
+        text-align: center;
+        font-size: 13px;
+      }
+      #rows .title {
+        display: flex;
+        align-items: center;
+        font-weight: 550;
+        gap: 6px;
+      }
+      #rows .title .ico {
+        width: 15px;
+        color: var(--blue);
+      }
+      #send,
+      #cancel {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        margin-left: auto;
+        background: var(--blue);
+        color: #152338;
+        flex: none;
+      }
+      #send:enabled,
+      #cancel:enabled {
+        background: var(--blue);
+        color: #142335;
+        transition: none;
+      }
+      #send:enabled:hover,
+      #cancel:enabled:hover {
+        background: #c7e1ff;
+      }
+      #send .ico {
+        width: 20px;
+        height: 20px;
+        stroke-width: 1.85;
+      }
+      #send:disabled {
+        background: #41454c;
+        color: #c3c7cf;
+      }
+      #hint {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        font-size: 0.75rem;
+        color: var(--dim);
+        margin: 9px 0 0;
+        line-height: 1.5;
+        text-align: center;
+      }
+      #hint .ico {
+        width: 14px;
+        height: 14px;
+      }
+      #hint.warn {
+        color: var(--negative);
+      }
+      #intro .example:focus-visible {
+        outline-offset: -2px;
+      }
+      #scroll:focus-visible {
+        outline: 1px solid var(--blue);
+        outline-offset: -2px;
+      }
+      @media (max-height: 702px) {
+        #intro {
+          padding-block: 10px;
+        }
+        #threads {
+          max-height: 88px;
+        }
+        #ideas {
+          margin-top: 12px;
+        }
+      }
+      @media (max-width: 365px) {
+        #people {
+          gap: 4px;
+        }
+        .person {
+          font-size: 0.75rem;
+          gap: 4px;
+        }
+        #participants {
+          padding-inline: 10px;
+        }
+        #ideas {
+          margin-inline: 18px;
+        }
+        #intro h1 {
+          font-size: 1.25rem;
+        }
+        .person .agent-icon {
+          width: 16px;
+          height: 16px;
+        }
+      }
+      @media (max-height: 780px) {
+        #intro {
+          padding: 12px 0 14px;
+        }
+        #threads {
+          max-height: 96px;
+          margin-bottom: 9px;
+        }
+        #ideas {
+          margin-top: 18px;
+        }
+        .example {
+          min-height: 44px;
+          padding: 9px 2px;
+        }
+      }
+      @media (max-height: 640px) {
+        #threads {
+          display: none;
+        }
+        #intro {
+          padding: 14px 0;
+        }
+        #intro h1 {
+          font-size: 1.125rem;
+        }
+        #ideas {
+          margin-top: 12px;
+        }
+        .example {
+          min-height: 40px;
+          padding: 8px 2px;
+        }
+        #intro p {
+          margin-top: 4px;
+        }
+        header {
+          height: 42px;
+        }
+        #participants {
+          padding-block: 0 9px;
+        }
+        textarea {
+          min-height: 28px;
+          height: 28px;
+        }
+        #hint {
+          margin-top: 5px;
+        }
+      }
+      @media (max-height: 490px) {
+        #intro p,
+        #hint,
+        #participants .row span {
+          display: none;
+        }
+        #participants {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          padding-inline: 10px;
+        }
+        #people {
+          flex: 1;
+          min-height: 31px;
+        }
+        #participants .row {
+          margin: 0;
+          padding: 0;
+          order: 1;
+        }
+        #all {
+          margin: 0;
+          font-size: 0;
+          width: 26px;
+        }
+        #all .ico {
+          display: block !important;
+          width: 17px;
+        }
+        .person {
+          font-size: 0.75rem;
+        }
+        .person .agent-icon {
+          display: none;
+        }
+        #intro h1 {
+          display: none;
+        }
+        #intro,
+        #ideas {
+          margin: 0;
+          padding-block: 0;
+        }
+        #ideas {
+          margin-inline: 15px;
+        }
+        footer {
+          padding: 5px 10px 7px;
+        }
+        .entry {
+          padding: 6px 8px;
+        }
+        .bar {
+          margin-top: 3px;
+        }
+        #send,
+        #cancel {
+          width: 28px;
+          height: 28px;
+        }
+        #notice,
+        #working {
+          max-height: 12vh;
+          padding-block: 4px;
+        }
+        #feed {
+          padding-inline: 12px;
+        }
+        article {
+          margin-top: 12px;
+        }
+        #people {
+          gap: 4px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg
+      width="0"
+      height="0"
+      style="position: absolute"
+      aria-hidden="true"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <symbol id="i-iris" viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path id="blade" d="M2.4 10.2C3.3 5.6 7.2 2.4 12 2.4l4.2 7.1" />
+            <use href="#blade" transform="rotate(60 12 12)" />
+            <use href="#blade" transform="rotate(120 12 12)" />
+            <use href="#blade" transform="rotate(180 12 12)" />
+            <use href="#blade" transform="rotate(240 12 12)" />
+            <use href="#blade" transform="rotate(300 12 12)" />
+          </g>
+        </symbol>
+        <symbol id="i-info" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5m0-8.5v.3" stroke-width="2" />
+        </symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 5L19 7" /></symbol>
+        <symbol id="i-send" viewBox="0 0 24 24">
+          <path d="M21 3 3 10.5l7.3 3.2L13.5 21 21 3ZM10.3 13.7 21 3" />
+        </symbol>
+        <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19 18 6M6.5 6H18v11.5" /></symbol>
+        <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7" /></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24">
+          <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+        </symbol>
+        <symbol id="i-people" viewBox="0 0 24 24">
+          <circle cx="9" cy="8" r="3.4" />
+          <path d="M2.5 19.5c0-6.8 13-6.8 13 0M16 4.7a3.4 3.4 0 0 1 0 6.6m2 3c2.4.6 3.6 2.4 3.6 4.7" />
+        </symbol>
+        <symbol id="i-clip" viewBox="0 0 24 24">
+          <path
+            d="m20.4 11.2-8.6 8.6a6 6 0 0 1-8.5-8.5l9-9a4.1 4.1 0 0 1 5.8 5.8l-9 9a2.2 2.2 0 0 1-3.1-3.1l8-8"
+          />
+        </symbol>
+        <symbol id="i-history" viewBox="0 0 24 24">
+          <path d="M3.2 10a9 9 0 1 1 1.1 6.7M3 4.8V10h5.2M12 7v5l3.4 2.2" />
+        </symbol>
+        <symbol id="i-tune" viewBox="0 0 24 24">
+          <path d="M3 7h3m5 0h10M3 17h10m5 0h3" />
+          <circle cx="8.5" cy="7" r="2.5" />
+          <circle cx="15.5" cy="17" r="2.5" />
+        </symbol>
+        <symbol id="i-frame" viewBox="0 0 24 24">
+          <path
+            d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"
+          />
+          <circle cx="12" cy="10" r="3" />
+          <path d="M6.5 18c.5-4.7 10.5-4.7 11 0" />
+        </symbol>
+        <symbol id="i-scenery" viewBox="0 0 24 24">
+          <path d="M2 19 9 7l7 12H2Zm11-5 3.5-5 5.5 10h-6" />
+          <circle cx="16" cy="5" r="1.6" />
+        </symbol>
+        <symbol id="i-film" viewBox="0 0 24 24">
+          <rect x="2.5" y="4" width="19" height="16" rx="2.5" />
+          <path d="M7 4v16M17 4v16M3 9h4m-4 6h4m10-6h4m-4 6h4" />
+        </symbol>
+        <symbol id="i-codex" viewBox="0 0 24 24">
+          <path
+            stroke-width="2.1"
+            d="M7 18.5a5.3 5.3 0 0 1-2.3-10A7.7 7.7 0 0 1 19 9.6a4.6 4.6 0 0 1-2.2 8.9H7Z"
+          />
+          <path stroke-width="1.9" d="m8.1 10 2.4 2.4-2.4 2.4m5.3-.1h2.7" />
+        </symbol>
+        <symbol id="i-claude" viewBox="0 0 24 24">
+          <path
+            d="m12.1 2.1-.4 19.7M7.3 3.3l9.2 17.3M3.4 6.9l17.1 10M2 12.5l19.9-.8M3.7 17.6 20.2 6.2M7.6 21l9-18"
+            stroke-width="2.35"
+          />
+        </symbol>
+        <symbol id="i-antigravity" viewBox="0 0 24 24">
+          <path d="M2 18c5.8 0 5-13 10-13s4.2 13 10 13" stroke-width="3.3" />
+          <path d="m9.9 15.8 2.1-3 2.1 3" stroke-width="1.6" />
+        </symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24">
+          <rect x="5" y="10" width="14" height="11" rx="2.5" />
+          <path d="M8 10V7a4 4 0 1 1 8 0v3m4 5v2" />
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <svg class="brand" aria-hidden="true"><use href="#i-iris" /></svg>
+      <strong>LightLoom</strong>
+      <button id="status" title="Lightroom 연결 다시 확인">연결 확인</button>
+      <button
+        class="tool"
+        id="info"
+        aria-label="단체 채팅 사용 안내"
+        title="단체 채팅 사용 안내"
+        aria-expanded="false"
+        aria-controls="guide"
+      >
+        <svg class="ico"><use href="#i-info" /></svg>
+      </button>
+      <button class="tool" id="close" aria-label="채팅 접기" title="채팅 접기 (Esc)">
+        <svg class="ico"><use href="#i-x" /></svg>
+      </button>
+    </header>
+    <aside id="guide" hidden aria-label="단체 채팅 사용 안내">
+      <h2>단체 채팅 사용 안내</h2>
+      <p>
+        AI를 여러 명 선택할 수 있습니다. <b>@codex</b>, <b>@claude</b>, <b>@antigravity</b>를 쓰면 선택한 대상
+        대신 지목한 AI에게 보냅니다. <b>@all</b>은 세 명 모두에게 보냅니다.
+      </p>
+      <p>
+        <b>파일 첨부</b>로 고른 이미지 한 장만 선택한 AI에게 보냅니다. 긴 변은 최대 1,600px입니다. 보정 기록은
+        이 Mac에서만 확인합니다.
+      </p>
+      <label><input type="checkbox" id="share" />이번 질문에 현재 사진의 빛·색상 수치 포함</label>
+      <p>
+        이 Mac의 MCP와 로컬 프로그램에서 최근 메시지 100개를 읽을 수 있습니다. 채팅방 기록은 앱을 종료하면
+        사라집니다. AI 서비스에 전송한 내용은 각 서비스의 정책을 따릅니다.
+      </p>
+      <p>Enter로 전송하고 Shift + Enter로 줄을 바꿉니다.</p>
+      <button id="dismiss">안내 닫기</button>
+    </aside>
+    <section id="participants" aria-label="참여 AI 선택">
+      <div class="row">
+        <span id="audience">참여 AI</span
+        ><button id="all">
+          <svg aria-hidden="true" class="ico" style="display: none"><use href="#i-people" /></svg
+          ><span>전체 선택</span>
+        </button>
+      </div>
+      <div id="people"></div>
+    </section>
+    <div id="stage">
+      <main id="scroll" tabindex="0" aria-label="대화 내역">
+        <div id="intro">
+          <svg
+            id="threads"
+            viewBox="0 10 390 123"
+            aria-hidden="true"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <defs>
+              <linearGradient id="weft" gradientUnits="userSpaceOnUse" x1="12" x2="378">
+                <stop stop-color="#71dec6" stop-opacity="0" />
+                <stop offset=".18" stop-color="#71dec6" />
+                <stop offset=".49" stop-color="#9bd1ff" />
+                <stop offset=".72" stop-color="#c2a0ff" />
+                <stop offset=".92" stop-color="#fdab88" />
+                <stop offset="1" stop-color="#fdab88" stop-opacity="0" />
+              </linearGradient>
+              <linearGradient id="warp" gradientUnits="userSpaceOnUse" x1="12" x2="378">
+                <stop stop-color="#c5afff" stop-opacity="0" />
+                <stop offset=".18" stop-color="#b599ff" />
+                <stop offset=".49" stop-color="#ffd4b3" />
+                <stop offset=".81" stop-color="#8ad9ff" />
+                <stop offset="1" stop-color="#8ad9ff" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <g id="curves"></g>
+          </svg>
+          <h1>어떤 톤을 찾고 계세요?</h1>
+          <p>원하는 분위기를 말해 주세요.<br />여러 AI의 보정 제안을 비교할 수 있어요.</p>
+          <div id="ideas" aria-label="예시 질문">
+            <button
+              class="example"
+              data-question="역광 인물 사진에서 배경의 밝은 부분은 살리고 얼굴의 피부톤을 자연스럽게 보정하려면 어떻게 할까요?"
+            >
+              <svg class="ico"><use href="#i-frame" /></svg>역광에서 피부톤 자연스럽게 살리기<svg class="ico">
+                <use href="#i-arrow" />
+              </svg>
+            </button>
+            <button
+              class="example"
+              data-question="풍경 사진에 은은한 필름 느낌을 더하고 싶어요. 톤 커브와 색상을 어떤 순서로 조절할까요?"
+            >
+              <svg class="ico"><use href="#i-film" /></svg>풍경에 필름 색감 입히기<svg class="ico">
+                <use href="#i-arrow" />
+              </svg>
+            </button>
+            <button
+              class="example"
+              data-question="노을 사진의 하늘이 하얗게 날아갔어요. 구름의 질감과 노을빛을 되살리려면 어디부터 조절할까요?"
+            >
+              <svg class="ico"><use href="#i-scenery" /></svg>노을 하늘의 디테일 되찾기<svg class="ico">
+                <use href="#i-arrow" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="feed" role="log" aria-live="polite" aria-relevant="additions"></div>
+      </main>
+      <button id="latest" hidden>
+        <svg class="ico"><use href="#i-down" /></svg>최신 대화
+      </button>
+    </div>
+    <div id="working" role="status"></div>
+    <div id="notice" role="alert"></div>
+    <dialog id="edits" aria-labelledby="editsTitle">
+      <h2 id="editsTitle">
+        <svg class="ico"><use href="#i-history" /></svg>보정 기록
+        <button id="done" aria-label="보정 기록 닫기">
+          <svg class="ico"><use href="#i-x" /></svg>
+        </button>
+      </h2>
+      <div id="rows" aria-live="polite"></div>
+    </dialog>
+    <footer>
+      <div class="entry">
+        <div id="reference" hidden>
+          <img alt="레퍼런스 미리보기" id="thumbnail" />
+          <div>
+            <b>레퍼런스 이미지</b>
+            <div id="dimensions"></div>
+          </div>
+          <button id="remove" aria-label="첨부 제거" title="첨부 제거">
+            <svg class="ico"><use href="#i-x" /></svg>
+          </button>
+        </div>
+        <textarea
+          id="input"
+          rows="2"
+          maxlength="3000"
+          aria-label="질문 입력"
+          placeholder="보정에 대해 물어보세요"
+          aria-describedby="hint"
+        ></textarea>
+        <div class="bar">
+          <button class="option" id="attach" title="레퍼런스 이미지 선택" aria-pressed="false">
+            <svg class="ico"><use href="#i-clip" /></svg>파일 첨부
+          </button>
+          <button
+            class="option"
+            id="history"
+            aria-haspopup="dialog"
+            aria-controls="edits"
+            title="적용한 보정만 보기"
+          >
+            <svg class="ico"><use href="#i-history" /></svg>보정 기록
+          </button>
+          <button id="cancel" hidden title="응답 중지" aria-label="응답 중지">
+            <svg class="ico"><use href="#i-stop" /></svg>
+          </button>
+          <button id="send" disabled title="보내기 (Enter)" aria-label="보내기">
+            <svg class="ico"><use href="#i-send" /></svg>
+          </button>
+        </div>
+      </div>
+      <div id="hint" aria-live="polite"></div>
+    </footer>
+    <script>
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      const post = (action, extra = {}) =>
+        window.webkit.messageHandlers.room.postMessage({ action, ...extra });
+      const input = $('input'),
+        feed = $('feed'),
+        scroller = $('scroll');
+      const selected = new Set(['codex']);
+      let reference = null;
+      let agents = [],
+        busy = false,
+        pending = false,
+        connected = false;
+      const name = (id) =>
+        agents.find((a) => a.id === id)?.name ?? (id === 'studio' ? 'LightLoom' : '외부 AI');
+      const labels = {
+        Exposure2012: '노출',
+        Contrast2012: '대비',
+        Highlights2012: '밝은 영역',
+        Shadows2012: '어두운 영역',
+        Whites2012: '흰색 계열',
+        Blacks2012: '검정 계열',
+        Temperature: '색온도',
+        Tint: '색조',
+        Vibrance: '생동감',
+        Saturation: '채도',
+        Texture: '텍스처',
+        Clarity2012: '부분 대비',
+        Dehaze: '디헤이즈',
+        Sharpness: '선명하게 하기',
+        LuminanceSmoothing: '노이즈 감소',
+        ColorNoiseReduction: '색상 노이즈 감소',
+        PostCropVignetteAmount: '비네팅',
+        GrainAmount: '그레인',
+        cropLeft: '왼쪽 자르기',
+        cropRight: '오른쪽 자르기',
+        cropTop: '위쪽 자르기',
+        cropBottom: '아래쪽 자르기',
+        straightenAngle: '수평 조절',
+      };
+      for (const [color, label] of Object.entries({
+        Red: '빨강',
+        Orange: '주황',
+        Yellow: '노랑',
+        Green: '초록',
+        Aqua: '청록',
+        Blue: '파랑',
+        Purple: '보라',
+        Magenta: '자홍',
+      })) {
+        labels['HueAdjustment' + color] = label + ' 색조';
+        labels['SaturationAdjustment' + color] = label + ' 채도';
+        labels['LuminanceAdjustment' + color] = label + ' 광도';
+      }
+      const svgNS = 'http://www.w3.org/2000/svg';
+      function make(tag, text = '', cls = '') {
+        const n = document.createElement(tag);
+        n.textContent = text;
+        n.className = cls;
+        return n;
+      }
+      function icon(id) {
+        const n = document.createElementNS(svgNS, 'svg'),
+          use = document.createElementNS(svgNS, 'use');
+        n.setAttribute('class', 'ico');
+        n.setAttribute('aria-hidden', 'true');
+        use.setAttribute('href', '#i-' + id);
+        n.append(use);
+        return n;
+      }
+      function badge(id) {
+        const mark = make('span', '', 'agent-icon');
+        mark.append(icon(agents.some((a) => a.id === id) ? id : 'iris'));
+        return mark;
+      }
+      // Two sets of fine threads cross like long exposures. They carry no photo data.
+      function weave() {
+        for (let strand = 0; strand < 2; strand++) {
+          const count = strand ? 26 : 42;
+          for (let i = 0; i < count; i++) {
+            const t = i / (count - 1);
+            const p = document.createElementNS(svgNS, 'path');
+            const d = strand
+              ? 'M -8 86 C 72 ' +
+                (86 + 6 * t) +
+                ' 80 ' +
+                (124 - 96 * t) +
+                ' 154 ' +
+                (80 - 40 * t) +
+                ' S 227 ' +
+                (21 + 135 * t) +
+                ' 288 ' +
+                (75 + 6 * t) +
+                ' S 370 72 401 76'
+              : 'M -8 79 C 44 ' +
+                (80 - t * 9) +
+                ' 79 ' +
+                (78 - 103 * t) +
+                ' 135 ' +
+                (89 - 22 * t) +
+                ' S 205 ' +
+                (139 - 139 * t) +
+                ' 253 ' +
+                (73 - 12 * t) +
+                ' S 325 ' +
+                (73 + 51 * t) +
+                ' 398 74';
+            p.setAttribute('d', d);
+            p.setAttribute('stroke', strand ? 'url(#warp)' : 'url(#weft)');
+            p.setAttribute('opacity', i === 0 || i === count - 1 ? '.92' : strand ? '.29' : '.38');
+            p.setAttribute('stroke-width', i === 0 || i === count - 1 ? '1.15' : '.72');
+            $('curves').append(p);
+          }
+        }
+      }
+      weave();
+      function recipients() {
+        const explicit = Array.from(input.value.matchAll(/(?:^|\s)@([a-z]+)\b/gi), (m) => m[1].toLowerCase());
+        const list = explicit.length ? explicit : [...selected];
+        const invalid = list.some((id) => id !== 'all' && !agents.some((a) => a.id === id));
+        const ids = list.includes('all') ? agents.map((a) => a.id) : [...new Set(list)];
+        return { ids, invalid, explicit: explicit.length > 0 };
+      }
+      function refresh() {
+        const { ids, invalid, explicit } = recipients();
+        const available = agents.filter((a) => a.ready);
+        const all = available.length > 0 && available.every((a) => ids.includes(a.id));
+        const missing = agents.filter((a) => ids.includes(a.id) && !a.ready);
+        const active = ids.filter((id) => agents.some((a) => a.id === id && a.ready));
+        for (const b of $('people').children) {
+          b.setAttribute('aria-pressed', ids.includes(b.dataset.id));
+          b.disabled = explicit || !available.some((a) => a.id === b.dataset.id);
+          b.classList.toggle('explicit', explicit);
+        }
+        $('all').disabled = !available.length || explicit;
+        $('all').lastElementChild.textContent = explicit ? '@지목 중' : all ? '선택 해제' : '전체 선택';
+        $('all').setAttribute('aria-pressed', String(all));
+        $('audience').textContent = explicit ? '대상을 바꾸려면 @이름을 지우세요' : '참여 AI';
+        input.placeholder =
+          ids.length === 1 && !invalid
+            ? name(ids[0]) + '에게 물어보세요'
+            : ids.length
+              ? '선택한 AI에게 물어보세요'
+              : '받을 AI를 선택하세요';
+        $('send').disabled =
+          busy || pending || (!reference && !input.value.trim()) || invalid || !active.length;
+        $('attach').disabled = $('remove').disabled = pending;
+        $('attach').setAttribute('aria-pressed', String(!!reference));
+        $('status').disabled = busy || pending;
+        for (const b of feed.querySelectorAll('.action'))
+          b.disabled = busy || pending || b.dataset.used === 'true';
+        const warning = invalid
+          ? '@codex · @claude · @antigravity · @all 중 선택하세요'
+          : !ids.length
+            ? '받을 AI를 한 명 이상 선택하세요'
+            : missing.length
+              ? missing.map((a) => a.name).join(', ') + ' 실행 파일이 없습니다'
+              : '';
+        const attachments = [
+          $('share').checked ? '빛·색상 수치' : '',
+          reference ? '레퍼런스 1장' : '',
+        ].filter(Boolean);
+        const hint = $('hint');
+        hint.classList.toggle('warn', !!warning);
+        const detail =
+          warning ||
+          (attachments.length
+            ? attachments.join(' + ') + ' · 선택한 AI에게만 전송'
+            : explicit
+              ? ids.map(name).join(' · ') + '에게 전송'
+              : '현재 Lightroom 사진은 전송되지 않습니다');
+        if (hint.textContent !== detail)
+          hint.replaceChildren(
+            icon(
+              warning
+                ? 'info'
+                : explicit
+                  ? 'people'
+                  : reference
+                    ? 'clip'
+                    : attachments.length
+                      ? 'tune'
+                      : 'lock',
+            ),
+            document.createTextNode(detail),
+          );
+        const label = active.length ? active.map(name).join(', ') + '에게 보내기' : '보내기';
+        $('send').title = label + ' (Enter)';
+        $('send').setAttribute('aria-label', label);
+      }
+      function fit() {
+        input.style.height = 'auto';
+        input.style.height = Math.min(Math.max(input.scrollHeight, 28), 132) + 'px';
+      }
+      function prose(text, decorate) {
+        const el = make('p', '', 'prose');
+        el.dir = 'auto';
+        if (!decorate) {
+          el.textContent = text;
+          return el;
+        }
+        // Only two inline emphasis forms. Everything else remains literal text.
+        const re = /\*\*([^*\n]{1,160})\*\*|\x60([^\x60\n]{1,120})\x60/g;
+        let from = 0;
+        for (const match of text.matchAll(re)) {
+          el.append(
+            document.createTextNode(text.slice(from, match.index)),
+            make(match[1] ? 'b' : 'code', match[1] || match[2]),
+          );
+          from = match.index + match[0].length;
+        }
+        el.append(document.createTextNode(text.slice(from)));
+        return el;
+      }
+      function clock(ts) {
+        const d = new Date(ts);
+        const time = make(
+          'time',
+          d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }),
+        );
+        time.dateTime = d.toISOString();
+        time.title = d.toLocaleString('ko-KR');
+        return time;
+      }
+      function nearEnd() {
+        return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 46;
+      }
+      function bottom() {
+        scroller.scrollTop = scroller.scrollHeight;
+        $('latest').hidden = true;
+      }
+      function changeTable(changes) {
+        const table = make('table');
+        table.setAttribute('aria-label', '보정 적용 전후');
+        for (const c of changes) {
+          const row = make('tr'),
+            label = make('th', Object.hasOwn(labels, c.parameter) ? labels[c.parameter] : '기타 보정');
+          label.scope = 'row';
+          row.append(label, make('td', String(c.before)), make('td', '→'), make('td', String(c.after)));
+          table.append(row);
+        }
+        return table;
+      }
+      function showEdits(event) {
+        const list = $('rows');
+        list.replaceChildren();
+        if (!event.rows?.length) {
+          list.append(
+            make('p', event.error ? '보정 기록을 불러오지 못했습니다.' : '아직 적용한 보정이 없습니다.'),
+          );
+          return;
+        }
+        for (const item of event.rows) {
+          const row = make('section', '', 'plan');
+          const heading = make('div', '', 'title');
+          const time = clock(item.ts);
+          time.textContent =
+            new Date(item.ts).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' }) +
+            ' · ' +
+            time.textContent;
+          heading.append(icon('tune'), make('span', item.title), time);
+          row.append(heading);
+          if (item.changes.length) row.append(changeTable(item.changes));
+          list.append(row);
+        }
+      }
+      function setReference(data = null, size = '') {
+        reference = data;
+        $('reference').hidden = !data;
+        if (data) $('thumbnail').src = 'data:image/jpeg;base64,' + data;
+        else $('thumbnail').removeAttribute('src');
+        $('dimensions').textContent = size;
+        refresh();
+      }
+      function render(m, initial = false) {
+        const first = feed.childElementCount === 0;
+        const follow = first || nearEnd() || m.agentId === 'user';
+        $('intro').hidden = true;
+        const own = m.agentId === 'user';
+        const known = agents.some((a) => a.id === m.agentId) ? m.agentId : 'studio';
+        const el = make('article', '', own ? 'user' : known);
+        if (m.problem) el.classList.add('problem');
+        if (m.changes) el.classList.add('plan');
+        if (own) {
+          el.append(prose(m.text, false));
+          const meta = make('div', '', 'meta');
+          meta.append(
+            make(
+              'span',
+              (m.targets || []).map(name).join(' · ') +
+                (m.attached ? ' · 레퍼런스 1장' : '') +
+                (m.shared ? ' · 빛·색상' : ''),
+            ),
+            clock(m.ts),
+          );
+          el.append(meta);
+        } else {
+          const author = make('div', '', 'author');
+          author.append(badge(m.agentId), make('bdi', name(m.agentId)));
+          author.append(clock(m.ts));
+          el.append(author, prose(m.text, !m.problem));
+        }
+        if (m.changes) {
+          el.append(
+            changeTable(m.changes),
+            make('p', '사진을 한 장만 선택했는지 확인하세요. macOS 창에서 승인하면 적용됩니다.', 'note'),
+          );
+        }
+        if (m.proposal || m.changes) {
+          const b = make('button', m.changes ? '적용 승인 창 열기' : '보정값 미리보기', 'action');
+          b.prepend(icon(m.changes ? 'arrow' : 'tune'));
+          b.disabled = busy;
+          b.onclick = () => {
+            if (busy || pending) return;
+            $('notice').textContent = '';
+            if (m.changes) b.dataset.used = 'true';
+            b.disabled = true;
+            post(m.changes ? 'apply' : 'preview', { id: m.id });
+          };
+          el.append(b);
+        }
+        feed.append(el);
+        if (feed.childElementCount > 100) feed.firstElementChild.remove();
+        if (initial) return;
+        if (!follow) {
+          $('latest').hidden = false;
+          return;
+        }
+        if (el.offsetHeight > scroller.clientHeight - 40) {
+          scroller.scrollTop = Math.max(0, el.offsetTop - 14);
+          $('latest').hidden = nearEnd();
+        } else bottom();
+      }
+      function participant(a) {
+        const b = make('button', '', 'person ' + a.id),
+          title = make('span', a.name),
+          check = make('span', '', 'choice');
+        b.dataset.id = a.id;
+        check.append(icon('check'));
+        if (!a.ready) title.append(make('small', '미설치'));
+        b.append(badge(a.id), title, check);
+        b.title = a.role + ' · ' + (a.ready ? '선택 또는 해제' : '실행 파일이 필요합니다');
+        b.setAttribute('aria-label', a.name + ' · ' + a.role);
+        b.disabled = !a.ready;
+        b.onclick = () => {
+          if (!selected.delete(a.id)) selected.add(a.id);
+          refresh();
+        };
+        return b;
+      }
+      window.receive = (e) => {
+        switch (e.type) {
+          case 'init':
+            agents = e.agents;
+            for (const id of selected) if (!agents.some((a) => a.id === id && a.ready)) selected.delete(id);
+            if (!selected.size && agents.some((a) => a.ready)) selected.add(agents.find((a) => a.ready).id);
+            $('people').replaceChildren(...agents.map(participant));
+            feed.replaceChildren();
+            $('intro').hidden = false;
+            e.messages.forEach((m) => render(m, true));
+            if (e.messages.length) bottom();
+            refresh();
+            post('status');
+            break;
+          case 'edits':
+            showEdits(e);
+            break;
+          case 'reference':
+            $('notice').textContent = '';
+            setReference(e.data, e.size);
+            input.focus();
+            break;
+          case 'message':
+            render(e.msg);
+            break;
+          case 'status':
+            connected = !!e.version;
+            $('status').textContent = connected ? 'Lr ' + e.version : 'Lr 재연결';
+            $('status').classList.toggle('ok', connected);
+            $('status').classList.toggle('failed', !connected);
+            $('status').setAttribute(
+              'aria-label',
+              connected ? 'Lightroom ' + e.version + ' 연결됨. 다시 확인' : 'Lightroom 다시 연결',
+            );
+            break;
+          case 'busy': {
+            const wasBelow = nearEnd();
+            busy = e.making || e.ids.length > 0;
+            $('working').textContent = e.ids.length
+              ? e.ids.map(name).join(' · ') + ' 응답 중…'
+              : busy
+                ? '처리 중…'
+                : '';
+            $('cancel').hidden = !e.ids.length;
+            $('send').hidden = !!e.ids.length;
+            if (!busy) pending = false;
+            refresh();
+            if (wasBelow && feed.childElementCount) bottom();
+            break;
+          }
+          case 'notice':
+            pending = false;
+            $('notice').textContent = e.text;
+            refresh();
+            break;
+          case 'sent':
+            pending = false;
+            $('share').checked = false;
+            setReference();
+            input.value = '';
+            input.style.height = '';
+            refresh();
+            break;
+        }
+      };
+      $('latest').onclick = bottom;
+      scroller.onscroll = () => {
+        $('latest').hidden = nearEnd() || !feed.childElementCount;
+      };
+      $('all').onclick = () => {
+        const available = agents.filter((a) => a.ready);
+        if (available.every((a) => selected.has(a.id))) selected.clear();
+        else available.forEach((a) => selected.add(a.id));
+        refresh();
+      };
+      $('status').onclick = () => {
+        if (!busy) {
+          $('status').textContent = '연결 확인';
+          $('status').classList.remove('ok', 'failed');
+          post('status');
+        }
+      };
+      $('close').onclick = () => post('hide');
+      $('cancel').onclick = () => post('cancel');
+      function guide(open) {
+        $('guide').hidden = !open;
+        $('info').setAttribute('aria-expanded', String(open));
+        if (open) $('dismiss').focus();
+      }
+      $('info').onclick = () => guide($('guide').hidden);
+      $('dismiss').onclick = () => {
+        guide(false);
+        $('info').focus();
+      };
+      document.addEventListener('pointerdown', (e) => {
+        if (!$('guide').hidden && !e.target.closest('#guide,#info')) guide(false);
+      });
+      input.oninput = () => {
+        fit();
+        refresh();
+      };
+      $('share').onchange = refresh;
+      $('attach').onclick = () => post('chooseReference');
+      $('remove').onclick = () => {
+        setReference();
+        input.focus();
+      };
+      $('history').onclick = () => {
+        $('rows').replaceChildren(make('p', '기록을 불러오는 중…'));
+        $('edits').showModal();
+        $('edits').scrollTop = 0;
+        post('edits');
+      };
+      $('done').onclick = () => $('edits').close();
+      document.querySelectorAll('.example').forEach(
+        (b) =>
+          (b.onclick = () => {
+            const previous = input.value.trim();
+            const prefix =
+              previous &&
+              ![...document.querySelectorAll('.example')].some((n) => n.dataset.question === previous)
+                ? previous + '\n'
+                : '';
+            const next = prefix + b.dataset.question;
+            if (next.length <= input.maxLength) input.value = next;
+            else $('notice').textContent = '질문은 3,000자까지 보낼 수 있습니다.';
+            input.focus();
+            fit();
+            refresh();
+          }),
+      );
+      $('send').onclick = () => {
+        if ($('send').disabled) return;
+        $('notice').textContent = '';
+        pending = true;
+        refresh();
+        post('ask', {
+          text: input.value,
+          ids: [...selected],
+          share: $('share').checked,
+          reference,
+        });
+      };
+      input.onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+          e.preventDefault();
+          $('send').click();
+        }
+      };
+      document.onkeydown = (e) => {
+        if (e.key === 'Escape' && !e.isComposing && !$('edits').open) {
+          if (!$('guide').hidden) {
+            guide(false);
+            $('info').focus();
+          } else post('hide');
+        }
+      };
+      post('init');
+    </script>
+  </body>
+</html>
