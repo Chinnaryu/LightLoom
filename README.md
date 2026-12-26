@@ -1,6 +1,6 @@
 # LightLoom · Lightroom Controller MCP
 
-[설치와 사용 안내](docs/USAGE.md) · [지원 기능](docs/SUPPORTED_FEATURES.md) · [보안 정책](SECURITY.md)
+[빠른 설치·사용 안내](docs/QUICKSTART.md) · [상세 설치·사용 안내](docs/USAGE.md) · [지원 기능](docs/SUPPORTED_FEATURES.md) · [보안 정책](SECURITY.md)
 
 AI 클라이언트에서 사진의 보정값을 조회하고 편집할 수 있습니다. 여러 AI와 함께 보정안을 비교하려면 선택 사항인 macOS용 LightLoom 앱을 설치하세요.
 
