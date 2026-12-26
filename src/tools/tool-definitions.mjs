@@ -130,7 +130,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'lr_get_adjustments',
     description:
-      'Read a structured snapshot of current live develop adjustments grouped by category (light, color, effects, detail, optics, transform, crop, and optionally active mask Local* sliders), plus live stateFingerprint.',
+      'Read a structured snapshot of current live develop adjustments grouped by category (light, toneCurve, color, hsl, colorGrading, effects, detail, optics, transform, crop, and optionally active mask Local* sliders), plus live stateFingerprint.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -138,9 +138,26 @@ export const TOOL_DEFINITIONS = [
           type: 'array',
           items: {
             type: 'string',
-            enum: ['light', 'color', 'effects', 'detail', 'optics', 'transform', 'crop', 'maskLocal'],
+            enum: [
+              'light',
+              'toneCurve',
+              'color',
+              'hsl',
+              'colorGrading',
+              'effects',
+              'detail',
+              'optics',
+              'transform',
+              'crop',
+              'maskLocal',
+            ],
           },
-          description: 'Optional subset of categories to read. Defaults to core global categories (light, color, effects, detail, optics, crop).',
+          description:
+            'Optional subset of categories to read. Defaults to core global categories (light, color, effects, detail, optics, crop). Pass includeAll=true to read every readable category.',
+        },
+        includeAll: {
+          type: 'boolean',
+          description: 'When true, reads all categories including toneCurve, hsl, colorGrading, transform, and active maskLocal.',
         },
       },
       additionalProperties: false,

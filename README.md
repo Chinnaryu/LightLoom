@@ -148,7 +148,7 @@ bash scripts/uninstall.sh --purge-state
 
 `lr_cursor_focus`, `lr_chat_post`, `lr_chat_read`.
 
-**LightLoom 채팅(`studio/room`)**: `npm run studio:build` 후 `npm run studio:start`로 실행합니다. 채팅의 AI(Codex, Claude, Antigravity)는 값을 제안만 하고, 적용할 때는 항상 macOS 확인 창이 뜹니다. `127.0.0.1:7690`으로는 로컬 프로그램이 최근 메시지를 읽거나 글을 올릴 수 있지만 AI 실행이나 보정 적용은 할 수 없습니다. 설치·사용법은 [사용 안내](docs/USAGE.md)를 보세요.
+**LightLoom 채팅(`studio/room`)**: `npm run studio:build` 후 `npm run studio:start`로 실행합니다. 채팅의 AI(Codex, Claude, Antigravity)는 슬라이더 변경과 지원 기능 실행을 제안합니다. 적용하려면 macOS 확인 창에서 승인해야 합니다. **현재 사진**을 켜면 미리보기와 조회 가능한 보정값을 선택한 AI에 전송합니다. `127.0.0.1:7690`으로는 로컬 프로그램이 최근 메시지를 읽거나 글을 올릴 수 있지만 AI 실행이나 보정 적용은 할 수 없습니다. 설치·사용법은 [사용 안내](docs/USAGE.md)를 보세요.
 
 ---
 

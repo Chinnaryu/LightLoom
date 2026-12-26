@@ -375,8 +375,9 @@ export class ToolHandlers {
   }
 
   async handleGetAdjustments(args) {
-    const categories =
-      Array.isArray(args.categories) && args.categories.length > 0
+    const categories = args.includeAll
+      ? Object.keys(PARAMETER_GROUPS)
+      : Array.isArray(args.categories) && args.categories.length > 0
         ? args.categories
         : DEFAULT_ADJUSTMENT_CATEGORIES;
 

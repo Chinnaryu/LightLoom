@@ -164,3 +164,38 @@ test('A reference goes only to the selected agent, without chat history or image
   assert.ok(!JSON.stringify([...events, ...r.messages]).includes(reference));
   assert.equal(r.messages[1].attached, true);
 });
+
+test('parseReply and room apply both LR_DELTA sliders and allowlisted LR_ACTIONS while blocking forbidden actions', async () => {
+  const parsedOk = parseReply(
+    '자동 톤과 밝기 보정을 제안합니다.\nLR_DELTA {"Exposure2012":0.4}\nLR_ACTIONS [{"tool":"lr_quick_action","action":"setAutoTone"},{"action":"setRating","rating":5}]',
+    values,
+  );
+  assert.deepEqual(parsedOk.delta, { Exposure2012: 0.4 });
+  assert.equal(parsedOk.actions.length, 2);
+
+  const parsedBad = parseReply('위험\nLR_ACTIONS [{"action":"export"}]', values);
+  assert.equal(parsedBad.actions, undefined);
+
+  const appliedCalls = [];
+  const dispatch = async (name, args) => {
+    appliedCalls.push([name, args]);
+    if (name === 'lr_get_current_photo') return { photo: { stateFingerprint: 'fp1' } };
+    if (name === 'lr_get_adjustments') return { stateFingerprint: 'fp1', categories: { light: values } };
+    if (name === 'lr_preview_edit_plan')
+      return { plan: { planId: 'p1', planHash: 'h1', photoFingerprint: 'fp1', changes: [{ parameter: 'Exposure2012', before: 0, after: 0.4 }] } };
+    return { ok: true };
+  };
+  const r = room(
+    () => {},
+    dispatch,
+    async () => '제안\nLR_DELTA {"Exposure2012":0.4}\nLR_ACTIONS [{"action":"setAutoTone"},{"action":"setRating","rating":5}]',
+  );
+  await r.act({ action: 'ask', ids: ['codex'], text: '전체 보정해줘', share: true });
+  const msgId = r.messages.at(-1).id;
+  await r.act({ action: 'preview', id: msgId });
+  const previewId = r.messages.at(-1).id;
+  await r.act({ action: 'apply', id: previewId });
+  assert.ok(appliedCalls.some(([n]) => n === 'lr_apply_edit_plan'));
+  assert.ok(appliedCalls.some(([n, a]) => n === 'lr_quick_action' && a.action === 'setAutoTone'));
+  assert.ok(appliedCalls.some(([n, a]) => n === 'lr_rate_and_organize' && a.action === 'setRating' && a.rating === 5));
+});

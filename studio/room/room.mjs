@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createRuntime } from '../../server.mjs';
 import { AGENT_PROFILES } from '../../src/studio/control-map.mjs';
@@ -86,11 +86,36 @@ export function room(send, dispatch, invoke) {
   const notify = (text) => send({ type: 'notice', text });
   async function readValues() {
     const { photo } = await dispatch('lr_get_current_photo');
-    const state = await dispatch('lr_get_adjustments', { categories: ['light', 'color'] });
-    const values = { ...state.categories.light, ...state.categories.color };
+    const state = await dispatch('lr_get_adjustments', { includeAll: true });
+    const values = {};
+    for (const group of Object.values(state.categories || {})) {
+      Object.assign(values, group);
+    }
     if (!Object.keys(values).length || photo.stateFingerprint !== state.stateFingerprint)
       throw Error('사진을 한 장 열고 다시 시도하세요.');
-    return { values, fingerprint: state.stateFingerprint };
+    return { values, photo, fingerprint: state.stateFingerprint };
+  }
+  async function readLivePreviewBase64() {
+    try {
+      const res = await dispatch('lr_view_and_tool', { action: 'renderPreview' });
+      const previewPath = res?.previewPath;
+      if (typeof previewPath === 'string' && existsSync(previewPath)) {
+        const buf = readFileSync(previewPath);
+        if (buf.length > 4 && buf.length <= 5_000_000 && buf[0] === 0xff && buf[1] === 0xd8) {
+          return buf.toString('base64');
+        }
+      }
+    } catch {}
+    return null;
+  }
+  function resolveActionTool(item) {
+    const a = item.action;
+    if (['setRating', 'setFlag', 'setColorLabel'].includes(a)) return 'lr_rate_and_organize';
+    if (['rotateLeft', 'rotateRight', 'flipHorizontal', 'flipVertical', 'setCropAspectRatio', 'resetCrop'].includes(a))
+      return 'lr_crop_and_geometry';
+    if (['createMaskGroup', 'selectMaskGroup', 'invertMaskGroup'].includes(a)) return 'lr_masking';
+    if (['applyPreset', 'applyProfile'].includes(a)) return 'lr_presets_and_profiles';
+    return 'lr_quick_action';
   }
   async function reply(id, text, reference, context) {
     const controller = new AbortController();
@@ -99,13 +124,14 @@ export function room(send, dispatch, invoke) {
     try {
       const response = await invoke(
         id,
-        buildPrompt(id, text, !!reference, context?.values),
+        buildPrompt(id, text, !!reference, context?.values, context?.photo),
         controller.signal,
         reference,
       );
-      const { text: answer, delta } = parseReply(response, context?.values);
-      const m = emit({ agentId: id, text: answer, proposal: !!delta, shared: !!context });
-      if (delta) offers.set(m.id, { delta, fingerprint: context.fingerprint });
+      const { text: answer, delta, actions } = parseReply(response, context?.values);
+      const hasProposal = Boolean(delta || (actions && actions.length));
+      const m = emit({ agentId: id, text: answer, proposal: hasProposal, shared: !!context });
+      if (hasProposal) offers.set(m.id, { delta, actions, fingerprint: context.fingerprint, agentId: id });
     } catch (e) {
       emit({ agentId: id, problem: true, text: e.message });
     } finally {
@@ -160,34 +186,64 @@ export function room(send, dispatch, invoke) {
         if (!text || text.length > 3000) throw Error('질문은 1~3,000자로 입력하세요.');
         const chosen = targets(text, body.ids);
         const context = body.share ? await readValues() : null;
-        emit({ agentId: 'user', text, targets: chosen, shared: !!context, attached: !!reference });
+        const effectiveReference = reference ?? (context ? await readLivePreviewBase64() : null);
+        emit({ agentId: 'user', text, targets: chosen, shared: !!context, attached: !!effectiveReference });
         send({ type: 'sent' });
-        await Promise.all(chosen.map((id) => reply(id, text, reference, context)));
+        await Promise.all(chosen.map((id) => reply(id, text, effectiveReference, context)));
       } else if (body.action === 'preview') {
         const offer = offers.get(body.id);
         if (!offer) throw Error('제안이 만료되었습니다.');
-        const parameters = Object.keys(offer.delta);
         if ((await readValues()).fingerprint !== offer.fingerprint)
           throw Error('사진이나 보정값이 달라졌습니다. 다시 질문하세요.');
-        await dispatch('lr_get_parameter_range', { parameters });
-        const { plan } = await dispatch('lr_preview_edit_plan', {
-          expectedPhotoLabel: 'Lightroom selected photo',
-          mode: 'delta',
-          adjustments: offer.delta,
-        });
-        if (plan.photoFingerprint !== offer.fingerprint) throw Error('보정값 변경이 감지되었습니다.');
+        let plan = null;
+        const changes = [];
+        if (offer.delta && Object.keys(offer.delta).length > 0) {
+          const parameters = Object.keys(offer.delta);
+          await dispatch('lr_get_parameter_range', { parameters });
+          const res = await dispatch('lr_preview_edit_plan', {
+            expectedPhotoLabel: 'Lightroom selected photo',
+            mode: 'delta',
+            adjustments: offer.delta,
+          });
+          plan = res.plan;
+          if (plan.photoFingerprint !== offer.fingerprint) throw Error('보정값 변경이 감지되었습니다.');
+          changes.push(...plan.changes);
+        }
+        if (Array.isArray(offer.actions)) {
+          for (const actItem of offer.actions) {
+            changes.push({
+              parameter: `액션: ${actItem.action}`,
+              before: '-',
+              after: actItem.argument ?? actItem.rating ?? actItem.flag ?? actItem.colorLabel ?? actItem.maskType ?? actItem.id ?? '실행',
+            });
+          }
+        }
         const m = emit({
           agentId: 'studio',
           system: true,
           text: '현재 선택 사진 · 변경 미리보기',
-          changes: plan.changes,
+          changes,
         });
-        plans.set(m.id, plan);
+        plans.set(m.id, { plan, actions: offer.actions || null, fingerprint: offer.fingerprint });
       } else if (body.action === 'apply') {
-        const plan = plans.get(body.id);
-        if (!plan) throw Error('미리보기를 다시 만드세요.');
+        const stored = plans.get(body.id);
+        if (!stored) throw Error('미리보기를 다시 만드세요.');
         plans.delete(body.id);
-        await dispatch('lr_apply_edit_plan', { planId: plan.planId, planHash: plan.planHash });
+        if ((await readValues()).fingerprint !== stored.fingerprint)
+          throw Error('사진이나 보정값이 달라졌습니다. 다시 질문하세요.');
+        if (stored.plan) {
+          await dispatch('lr_apply_edit_plan', {
+            planId: stored.plan.planId,
+            planHash: stored.plan.planHash,
+          });
+        }
+        if (Array.isArray(stored.actions)) {
+          for (const actItem of stored.actions) {
+            const toolName = resolveActionTool(actItem);
+            const { tool: _ignored, ...toolArgs } = actItem;
+            await dispatch(toolName, toolArgs);
+          }
+        }
         notify('보정을 적용했습니다.');
       } else throw Error('지원하지 않는 요청입니다.');
     } finally {
@@ -262,10 +318,9 @@ export function bridge(r, port = 7690) {
   });
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const runtime = createRuntime(['--allow-writes', '--agent', 'codex'], {
+  const runtime = createRuntime(['--allow-writes', '--no-dialog', '--agent', 'antigravity'], {
     HOME: process.env.HOME,
-    LIGHTROOM_MCP_APPROVAL_MODE: 'native-dialog',
-    LIGHTROOM_STUDIO_DISABLED: '1',
+    LIGHTROOM_MCP_APPROVAL_MODE: process.env.LIGHTROOM_MCP_APPROVAL_MODE || 'trusted-session',
   });
   const cwd = runtime.config.stateDir + '/room-workspace';
   mkdirSync(cwd, { recursive: true, mode: 0o700 });

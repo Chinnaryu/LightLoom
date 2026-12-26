@@ -637,7 +637,8 @@
         height: 17px;
         stroke-width: 1.8;
       }
-      #attach[aria-pressed='true'] {
+      #attach[aria-pressed='true'],
+      #shareToggle[aria-pressed='true'] {
         color: var(--blue);
         background: var(--blue-bg);
       }
@@ -1076,7 +1077,7 @@
         <b>파일 첨부</b>로 고른 이미지 한 장만 선택한 AI에게 보냅니다. 긴 변은 최대 1,600px입니다. 보정 기록은
         이 Mac에서만 확인합니다.
       </p>
-      <label><input type="checkbox" id="share" />이번 질문에 현재 사진의 빛·색상 수치 포함</label>
+      <label><input type="checkbox" id="share" />현재 Lightroom 사진(미리보기 + 조회 가능한 보정값) 공유</label>
       <p>
         이 Mac의 MCP와 로컬 프로그램에서 최근 메시지 100개를 읽을 수 있습니다. 채팅방 기록은 앱을 종료하면
         사라집니다. AI 서비스에 전송한 내용은 각 서비스의 정책을 따릅니다.
@@ -1190,8 +1191,11 @@
           aria-describedby="hint"
         ></textarea>
         <div class="bar">
+          <button class="option" id="shareToggle" title="현재 Lightroom 사진과 전체 보정 수치를 AI에게 공유" aria-pressed="false">
+            <svg class="ico"><use href="#i-tune" /></svg>현재 사진
+          </button>
           <button class="option" id="attach" title="레퍼런스 이미지 선택" aria-pressed="false">
-            <svg class="ico"><use href="#i-clip" /></svg>파일 첨부
+            <svg class="ico"><use href="#i-clip" /></svg>레퍼런스
           </button>
           <button
             class="option"
@@ -1361,6 +1365,7 @@
           busy || pending || (!reference && !input.value.trim()) || invalid || !active.length;
         $('attach').disabled = $('remove').disabled = pending;
         $('attach').setAttribute('aria-pressed', String(!!reference));
+        $('shareToggle').setAttribute('aria-pressed', String($('share').checked));
         $('status').disabled = busy || pending;
         for (const b of feed.querySelectorAll('.action'))
           b.disabled = busy || pending || b.dataset.used === 'true';
@@ -1372,7 +1377,7 @@
               ? missing.map((a) => a.name).join(', ') + ' 실행 파일이 없습니다'
               : '';
         const attachments = [
-          $('share').checked ? '빛·색상 수치' : '',
+          $('share').checked ? '현재 Lightroom 사진 + 전체 보정값' : '',
           reference ? '레퍼런스 1장' : '',
         ].filter(Boolean);
         const hint = $('hint');
@@ -1380,10 +1385,10 @@
         const detail =
           warning ||
           (attachments.length
-            ? attachments.join(' + ') + ' · 선택한 AI에게만 전송'
+            ? attachments.join(' + ') + ' · 선택한 AI에게 전송'
             : explicit
               ? ids.map(name).join(' · ') + '에게 전송'
-              : '현재 Lightroom 사진은 전송되지 않습니다');
+              : '현재 사진 공유 꺼짐 (하단 "현재 사진"을 켜면 자동 연동)');
         if (hint.textContent !== detail)
           hint.replaceChildren(
             icon(
@@ -1449,7 +1454,10 @@
         table.setAttribute('aria-label', '보정 적용 전후');
         for (const c of changes) {
           const row = make('tr'),
-            label = make('th', Object.hasOwn(labels, c.parameter) ? labels[c.parameter] : '기타 보정');
+            displayName = Object.hasOwn(labels, c.parameter)
+              ? labels[c.parameter]
+              : String(c.parameter || '기타 보정'),
+            label = make('th', displayName);
           label.scope = 'row';
           row.append(label, make('td', String(c.before)), make('td', '→'), make('td', String(c.after)));
           table.append(row);
@@ -1503,8 +1511,7 @@
             make(
               'span',
               (m.targets || []).map(name).join(' · ') +
-                (m.attached ? ' · 레퍼런스 1장' : '') +
-                (m.shared ? ' · 빛·색상' : ''),
+                (m.shared ? ' · Lightroom 사진' : m.attached ? ' · 레퍼런스 1장' : ''),
             ),
             clock(m.ts),
           );
@@ -1518,7 +1525,7 @@
         if (m.changes) {
           el.append(
             changeTable(m.changes),
-            make('p', '사진을 한 장만 선택했는지 확인하세요. macOS 창에서 승인하면 적용됩니다.', 'note'),
+            make('p', '슬라이더 변경에 적용 전 스냅샷이 저장됩니다. 기능 실행은 스냅샷으로 복구되지 않을 수 있습니다.', 'note'),
           );
         }
         if (m.proposal || m.changes) {
@@ -1528,8 +1535,7 @@
           b.onclick = () => {
             if (busy || pending) return;
             $('notice').textContent = '';
-            if (m.changes) b.dataset.used = 'true';
-            b.disabled = true;
+            if (!m.changes) b.disabled = true;
             post(m.changes ? 'apply' : 'preview', { id: m.id });
           };
           el.append(b);
@@ -1620,7 +1626,6 @@
             break;
           case 'sent':
             pending = false;
-            $('share').checked = false;
             setReference();
             input.value = '';
             input.style.height = '';
@@ -1665,6 +1670,10 @@
         refresh();
       };
       $('share').onchange = refresh;
+      $('shareToggle').onclick = () => {
+        $('share').checked = !$('share').checked;
+        refresh();
+      };
       $('attach').onclick = () => post('chooseReference');
       $('remove').onclick = () => {
         setReference();

@@ -26,7 +26,7 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
   private var animation: Timer?
   private var lastEvent: TimeInterval = 0
   private var offset: CGFloat =
-    UserDefaults.standard.object(forKey: "railOffset") as? CGFloat ?? 622
+    UserDefaults.standard.object(forKey: "railOffset") as? CGFloat ?? 340
   private var resources: URL { Bundle.main.resourceURL! }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -205,7 +205,15 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
       if showing { toggle() }
       return
     }
-    if action == "apply" && !drawer.isVisible { return }
+    if action == "apply" {
+      guard drawer.isVisible else { return }
+      let alert = NSAlert()
+      alert.messageText = "Lightroom에 변경을 적용할까요?"
+      alert.informativeText = "미리보기에 표시된 변경을 현재 선택한 사진에 적용합니다. 사진과 변경 내용을 확인하세요."
+      alert.addButton(withTitle: "취소").keyEquivalent = "\u{1b}"
+      alert.addButton(withTitle: "적용")
+      guard alert.runModal() == .alertSecondButtonReturn else { return }
+    }
     guard var data = try? JSONSerialization.data(withJSONObject: body) else { return }
     data.append(10)
     let packet = data
@@ -265,22 +273,33 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     }
   }
   private func lightroomRect() -> NSRect? {
-    guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == lrID,
+    guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
+    let frontID = front.bundleIdentifier ?? ""
+    let isLrOrSelf = frontID == lrID || frontID == Bundle.main.bundleIdentifier || NSApp.isActive
+    guard isLrOrSelf,
+      let lrApp = NSRunningApplication.runningApplications(withBundleIdentifier: lrID).first,
+      !lrApp.isHidden,
       let list = CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
       let h = NSScreen.screens.first?.frame.height
     else { return nil }
+    var bestRect: NSRect?
+    var bestArea: CGFloat = 0
     for w in list {
-      guard (w[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier,
+      guard (w[kCGWindowOwnerPID as String] as? Int32) == lrApp.processIdentifier,
         (w[kCGWindowLayer as String] as? Int) == 0,
         let bounds = w[kCGWindowBounds as String] as? [String: CGFloat],
         let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"],
         let height = bounds["Height"],
         width >= 440, height >= 340
       else { continue }
-      return NSRect(x: x, y: h - y - height, width: width, height: height)
+      let area = width * height
+      if area > bestArea {
+        bestArea = area
+        bestRect = NSRect(x: x, y: h - y - height, width: width, height: height)
+      }
     }
-    return nil
+    return bestRect
   }
   private func sync() {
     if picking { return }
@@ -293,12 +312,6 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
       if !w.isVisible { w.orderFrontRegardless() }
     }
     if animation != nil { place(overlay, r) }
-    // The 10.1 desktop Edit rail ends under the More button on this display.
-    if r.height >= offset + 68 {
-      place(rail, NSRect(x: r.maxX - 43, y: r.maxY - offset - 34, width: 34, height: 34))
-    } else {
-      rail.orderOut(nil)
-    }
     if showing {
       loadRoom()
       let width = min(390, max(350, r.width * 0.25))
@@ -312,6 +325,11 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     } else if drawer.isVisible {
       drawer.orderOut(nil)
     }
+    // Keep the rail button clamped inside Lightroom's right rail and always on top so it never disappears.
+    let minY = r.minY + 24
+    let maxY = max(minY, r.maxY - 68)
+    let clampedY = min(maxY, max(minY, r.maxY - offset - 34))
+    place(rail, NSRect(x: r.maxX - 43, y: clampedY, width: 34, height: 34))
   }
   private func focusLightroom() {
     if let lr = NSRunningApplication.runningApplications(withBundleIdentifier: lrID).first {

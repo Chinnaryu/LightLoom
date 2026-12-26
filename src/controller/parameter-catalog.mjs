@@ -22,10 +22,26 @@ export const KNOWN_UNREADABLE_PARAMETERS = new Set([
 // Core grouped develop parameters for structured adjustment snapshots
 export const PARAMETER_GROUPS = {
   light: ['Exposure2012', 'Contrast2012', 'Highlights2012', 'Shadows2012', 'Whites2012', 'Blacks2012'],
+  toneCurve: ['ParametricHighlights', 'ParametricLights', 'ParametricDarks', 'ParametricShadows'],
   color: ['Temperature', 'Tint', 'Vibrance', 'Saturation'],
-  effects: ['Texture', 'Clarity2012', 'Dehaze', 'PostCropVignetteAmount'],
+  hsl: [
+    'HueAdjustmentRed', 'HueAdjustmentOrange', 'HueAdjustmentYellow', 'HueAdjustmentGreen',
+    'HueAdjustmentAqua', 'HueAdjustmentBlue', 'HueAdjustmentPurple', 'HueAdjustmentMagenta',
+    'SaturationAdjustmentRed', 'SaturationAdjustmentOrange', 'SaturationAdjustmentYellow', 'SaturationAdjustmentGreen',
+    'SaturationAdjustmentAqua', 'SaturationAdjustmentBlue', 'SaturationAdjustmentPurple', 'SaturationAdjustmentMagenta',
+    'LuminanceAdjustmentRed', 'LuminanceAdjustmentOrange', 'LuminanceAdjustmentYellow', 'LuminanceAdjustmentGreen',
+    'LuminanceAdjustmentAqua', 'LuminanceAdjustmentBlue', 'LuminanceAdjustmentPurple', 'LuminanceAdjustmentMagenta',
+  ],
+  colorGrading: [
+    'SplitToningShadowHue', 'SplitToningShadowSaturation', 'ColorGradeShadowLum',
+    'ColorGradeMidtoneHue', 'ColorGradeMidtoneSat', 'ColorGradeMidtoneLum',
+    'SplitToningHighlightHue', 'SplitToningHighlightSaturation', 'ColorGradeHighlightLum',
+    'ColorGradeGlobalHue', 'ColorGradeGlobalSat', 'ColorGradeGlobalLum',
+    'ColorGradeBlending',
+  ],
+  effects: ['Texture', 'Clarity2012', 'Dehaze', 'PostCropVignetteAmount', 'GrainAmount'],
   detail: ['Sharpness', 'SharpenRadius', 'SharpenDetail', 'SharpenEdgeMasking', 'LuminanceSmoothing', 'ColorNoiseReduction'],
-  optics: ['LensProfileEnable', 'AutoLateralCA'],
+  optics: ['LensProfileEnable', 'AutoLateralCA', 'LensBlur.Active'],
   transform: [
     'PerspectiveVertical',
     'PerspectiveHorizontal',
@@ -35,7 +51,7 @@ export const PARAMETER_GROUPS = {
     'PerspectiveX',
     'PerspectiveY',
   ],
-  crop: ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'],
+  crop: ['cropLeft', 'cropRight', 'cropTop', 'cropBottom', 'straightenAngle'],
   maskLocal: [
     'LocalExposure2012',
     'LocalContrast2012',
