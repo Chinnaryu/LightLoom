@@ -31,8 +31,8 @@ cat > "$contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>LightLoom</string>
 <key>CFBundleExecutable</key><string>LightLoom</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>1.1.0</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>1.2.0</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 </dict></plist>

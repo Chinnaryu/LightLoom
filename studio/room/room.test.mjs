@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { room, bridge, targets } from './room.mjs';
-import { ids, parseReply } from './providers.mjs';
+import { ids, parseReply, sanitizeModel } from './providers.mjs';
 
 test('Explicit mentions replace selection, @all includes only active agents', () => {
   assert.deepEqual(ids, ['codex', 'claude', 'antigravity']);
@@ -198,4 +198,35 @@ test('parseReply and room apply both LR_DELTA sliders and allowlisted LR_ACTIONS
   assert.ok(appliedCalls.some(([n]) => n === 'lr_apply_edit_plan'));
   assert.ok(appliedCalls.some(([n, a]) => n === 'lr_quick_action' && a.action === 'setAutoTone'));
   assert.ok(appliedCalls.some(([n, a]) => n === 'lr_rate_and_organize' && a.action === 'setRating' && a.rating === 5));
+});
+
+test('sanitizeModel accepts valid model names, rejects flag injection, and room forwards selected models', async () => {
+  assert.equal(sanitizeModel('codex', 'gpt-5.4'), 'gpt-5.4');
+  assert.equal(sanitizeModel('claude', 'opus'), 'opus');
+  assert.equal(sanitizeModel('antigravity', 'Gemini Neon (High)'), 'Gemini Neon (High)');
+  assert.equal(sanitizeModel('codex', '--evil-flag'), '');
+  assert.equal(sanitizeModel('claude', 'opus; rm -rf /'), '');
+  assert.equal(sanitizeModel('antigravity', '../bad'), 'gemini-pro-orchestrator');
+
+  const seenModels = {};
+  const r = room(
+    () => {},
+    () => assert.fail(),
+    async (id, _prompt, _signal, _ref, model) => {
+      seenModels[id] = model;
+      return 'ok';
+    },
+  );
+  await r.act({
+    action: 'ask',
+    ids: ['codex', 'claude', 'antigravity'],
+    text: '테스트',
+    share: false,
+    models: { codex: 'gpt-5.4', claude: 'sonnet', antigravity: 'Gemini Neon (High)' },
+  });
+  assert.deepEqual(seenModels, {
+    codex: 'gpt-5.4',
+    claude: 'sonnet',
+    antigravity: 'Gemini Neon (High)',
+  });
 });

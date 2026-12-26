@@ -26,7 +26,7 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
   private var animation: Timer?
   private var lastEvent: TimeInterval = 0
   private var offset: CGFloat =
-    UserDefaults.standard.object(forKey: "railOffset") as? CGFloat ?? 340
+    UserDefaults.standard.object(forKey: "railOffset") as? CGFloat ?? 622
   private var resources: URL { Bundle.main.resourceURL! }
 
   func applicationDidFinishLaunching(_ notification: Notification) {

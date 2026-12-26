@@ -50,13 +50,52 @@ const agy = [
 ];
 const models = { antigravity: 'gemini-pro-orchestrator' };
 const roles = { codex: '빛과 명암, 디테일', claude: '색감과 분위기', antigravity: '의견 종합 및 보정 순서' };
+export const MODEL_PRESETS = {
+  codex: [
+    { value: '', label: '기본값 (Codex CLI 기본 모델)' },
+    { value: 'gpt-5.4', label: 'gpt-5.4' },
+    { value: 'gpt-5.3-codex', label: 'gpt-5.3-codex' },
+    { value: 'gpt-5.2-codex', label: 'gpt-5.2-codex' },
+    { value: 'o3', label: 'o3' },
+  ],
+  claude: [
+    { value: '', label: '기본값 (Claude CLI 설정)' },
+    { value: 'opus', label: 'Claude Opus (최신)' },
+    { value: 'sonnet', label: 'Claude Sonnet (최신)' },
+    { value: 'haiku', label: 'Claude Haiku (빠름)' },
+    { value: 'claude-opus-4-6', label: 'claude-opus-4-6' },
+    { value: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
+  ],
+  antigravity: [
+    { value: 'gemini-pro-orchestrator', label: 'gemini-pro-orchestrator (기본)' },
+    { value: 'Gemini Neon (High)', label: 'Gemini Neon (High)' },
+    { value: 'Gemini Neon (Medium)', label: 'Gemini Neon (Medium)' },
+    { value: 'Gemini Neon (Low)', label: 'Gemini Neon (Low)' },
+    { value: 'Gemini Carbon (High)', label: 'Gemini Carbon (High)' },
+    { value: 'Gemini Carbon (Medium)', label: 'Gemini Carbon (Medium)' },
+    { value: 'Orchestrator (Neon)', label: 'Orchestrator (Neon)' },
+    { value: 'Orchestrator (Carbon)', label: 'Orchestrator (Carbon)' },
+  ],
+};
+
+const SAFE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/ ()-]{0,79}$/;
+
+export function sanitizeModel(id, rawModel) {
+  if (typeof rawModel !== 'string') return models[id] || '';
+  const trimmed = rawModel.trim();
+  if (!trimmed) return models[id] || '';
+  if (!SAFE_MODEL_RE.test(trimmed)) return models[id] || '';
+  return trimmed;
+}
+
 export const ids = Object.keys(roles);
 export function providers() {
   return ids.map((id) => ({
     id,
     name: AGENT_PROFILES[id].name,
     role: roles[id],
-    model: models[id],
+    model: models[id] || '',
+    presets: MODEL_PRESETS[id] || [],
     ready: !!locate(models[id] ? 'agy' : id),
   }));
 }
@@ -215,8 +254,9 @@ function sendAcp(child, cwd, prompt, reference, finish) {
   request(1, 'initialize', { protocolVersion: 1, clientCapabilities: {} });
 }
 
-export async function ask(id, prompt, cwd, signal, reference = null) {
+export async function ask(id, prompt, cwd, signal, reference = null, modelOverride = '') {
   let dir;
+  const chosenModel = sanitizeModel(id, modelOverride);
   try {
     const file = () => {
       dir = mkdtempSync(path.join(tmpdir(), 'lightloom-'));
@@ -225,11 +265,11 @@ export async function ask(id, prompt, cwd, signal, reference = null) {
       return image;
     };
     try {
-      return await run(id, prompt, cwd, signal, reference, file);
+      return await run(id, prompt, cwd, signal, reference, file, chosenModel);
     } catch (err) {
       // If Antigravity ACP image handoff fails or model lacks image capability, gracefully fall back to text + full Lightroom state
       if (id === 'antigravity' && reference && !signal.aborted) {
-        return await run(id, prompt, cwd, signal, null, file);
+        return await run(id, prompt, cwd, signal, null, file, chosenModel);
       }
       throw err;
     }
@@ -237,7 +277,7 @@ export async function ask(id, prompt, cwd, signal, reference = null) {
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
 }
-function run(id, prompt, cwd, signal, reference, file) {
+function run(id, prompt, cwd, signal, reference, file, chosenModel = '') {
   signal.throwIfAborted();
   const acp = id === 'antigravity' && !!reference;
   const claudeImage = id === 'claude' && !!reference;
@@ -252,6 +292,7 @@ function run(id, prompt, cwd, signal, reference, file) {
     if (!/logged in using chatgpt/i.test(result)) throw Error('ChatGPT 구독 로그인을 확인하세요.');
     args = [
       'exec',
+      ...(chosenModel ? ['--model', chosenModel] : []),
       '--ignore-user-config',
       '--ignore-rules',
       '--no-read-memories',
@@ -274,6 +315,7 @@ function run(id, prompt, cwd, signal, reference, file) {
       throw Error('Claude 구독 로그인을 확인하세요.');
     args = [
       '-p',
+      ...(chosenModel ? ['--model', chosenModel] : []),
       '--setting-sources',
       'user',
       '--tools',
@@ -289,7 +331,7 @@ function run(id, prompt, cwd, signal, reference, file) {
   } else if (acp) {
     args = ['acp', '--sandbox', '--disable-telemetry', '--include-default-customizations=false'];
   } else {
-    args = [...agy, '--model', models[id], '-p', prompt];
+    args = [...agy, '--model', chosenModel || models[id], '-p', prompt];
   }
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true });

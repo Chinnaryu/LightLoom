@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
-import { mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createRuntime } from '../../server.mjs';
 import { AGENT_PROFILES } from '../../src/studio/control-map.mjs';
-import { ids, providers, ask, buildPrompt, parseReply } from './providers.mjs';
+import { ids, providers, ask, buildPrompt, parseReply, sanitizeModel } from './providers.mjs';
 
 const externalAgentIds = new Set(Object.keys(AGENT_PROFILES));
 
@@ -65,11 +65,12 @@ export function editRows(history) {
   return rows;
 }
 
-export function room(send, dispatch, invoke) {
+export function room(send, dispatch, invoke, { savedModels = {}, saveModels = null } = {}) {
   const messages = [],
     busy = new Map(),
     offers = new Map(),
     plans = new Map();
+  let modelPrefs = { ...savedModels };
   let making = false;
   function emit(data) {
     const msg = { id: randomUUID(), ts: Date.now(), ...data, text: scrub(data.text) };
@@ -117,7 +118,7 @@ export function room(send, dispatch, invoke) {
     if (['applyPreset', 'applyProfile'].includes(a)) return 'lr_presets_and_profiles';
     return 'lr_quick_action';
   }
-  async function reply(id, text, reference, context) {
+  async function reply(id, text, reference, context, modelOverride = '') {
     const controller = new AbortController();
     busy.set(id, controller);
     update();
@@ -127,6 +128,7 @@ export function room(send, dispatch, invoke) {
         buildPrompt(id, text, !!reference, context?.values, context?.photo),
         controller.signal,
         reference,
+        sanitizeModel(id, modelOverride),
       );
       const { text: answer, delta, actions } = parseReply(response, context?.values);
       const hasProposal = Boolean(delta || (actions && actions.length));
@@ -141,8 +143,21 @@ export function room(send, dispatch, invoke) {
   }
   async function act(body) {
     if (body.action === 'init') {
-      send({ type: 'init', agents: providers(), messages });
+      send({ type: 'init', agents: providers(), messages, models: modelPrefs });
       update();
+      return;
+    }
+    if (body.action === 'setModels') {
+      if (body.models && typeof body.models === 'object') {
+        const next = {};
+        for (const id of ids) {
+          if (typeof body.models[id] === 'string') {
+            next[id] = sanitizeModel(id, body.models[id]);
+          }
+        }
+        modelPrefs = next;
+        if (saveModels) saveModels(modelPrefs);
+      }
       return;
     }
     if (body.action === 'cancel') {
@@ -185,11 +200,20 @@ export function room(send, dispatch, invoke) {
           scrub(body.text || '').trim() || (reference ? '이 레퍼런스의 색감과 보정 방법을 알려주세요.' : '');
         if (!text || text.length > 3000) throw Error('질문은 1~3,000자로 입력하세요.');
         const chosen = targets(text, body.ids);
+        const modelMap = body.models && typeof body.models === 'object' ? { ...modelPrefs, ...body.models } : modelPrefs;
+        if (body.models && typeof body.models === 'object' && saveModels) {
+          for (const id of ids) {
+            if (typeof body.models[id] === 'string') modelPrefs[id] = sanitizeModel(id, body.models[id]);
+          }
+          saveModels(modelPrefs);
+        }
         const context = body.share ? await readValues() : null;
         const effectiveReference = reference ?? (context ? await readLivePreviewBase64() : null);
         emit({ agentId: 'user', text, targets: chosen, shared: !!context, attached: !!effectiveReference });
         send({ type: 'sent' });
-        await Promise.all(chosen.map((id) => reply(id, text, effectiveReference, context)));
+        await Promise.all(
+          chosen.map((id) => reply(id, text, effectiveReference, context, modelMap[id] ?? '')),
+        );
       } else if (body.action === 'preview') {
         const offer = offers.get(body.id);
         if (!offer) throw Error('제안이 만료되었습니다.');
@@ -323,12 +347,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     LIGHTROOM_MCP_APPROVAL_MODE: process.env.LIGHTROOM_MCP_APPROVAL_MODE || 'trusted-session',
   });
   const cwd = runtime.config.stateDir + '/room-workspace';
+  const modelsFile = runtime.config.stateDir + '/room-models.json';
   mkdirSync(cwd, { recursive: true, mode: 0o700 });
+  let savedModels = {};
+  try {
+    if (existsSync(modelsFile)) savedModels = JSON.parse(readFileSync(modelsFile, 'utf8')) || {};
+  } catch {}
+  const saveModels = (next) => {
+    try {
+      writeFileSync(modelsFile, JSON.stringify(next, null, 2), { mode: 0o600 });
+    } catch {}
+  };
   const send = (event) => process.stdout.write(JSON.stringify(event) + '\n');
   const r = room(
     send,
     (tool, args) => runtime.handlers.dispatch(tool, args),
-    (id, prompt, signal, reference) => ask(id, prompt, cwd, signal, reference),
+    (id, prompt, signal, reference, modelOverride) => ask(id, prompt, cwd, signal, reference, modelOverride),
+    { savedModels, saveModels },
   );
   const server = bridge(r);
   server.on('error', () =>

@@ -201,6 +201,51 @@
         color: var(--blue);
         font-weight: 550;
       }
+      .model-settings {
+        margin: 10px 0 12px;
+        padding: 10px;
+        border-radius: 9px;
+        background: var(--field);
+        border: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .model-settings h3 {
+        margin: 0;
+        font-size: 0.78rem;
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .model-row {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .model-row .model-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--soft);
+      }
+      .model-row select,
+      .model-row input[type='text'] {
+        width: 100%;
+        background: var(--base);
+        color: var(--ink);
+        border: 1px solid #45484f;
+        border-radius: 6px;
+        padding: 5px 7px;
+        font: inherit;
+        font-size: 0.76rem;
+        outline: none;
+      }
+      .model-row select:focus,
+      .model-row input[type='text']:focus {
+        border-color: var(--blue);
+      }
       #participants {
         padding: 5px 14px 12px;
         flex: none;
@@ -1056,34 +1101,31 @@
       <button
         class="tool"
         id="info"
-        aria-label="단체 채팅 사용 안내"
-        title="단체 채팅 사용 안내"
+        aria-label="채팅 및 모델 설정"
+        title="채팅 · AI 모델 설정"
         aria-expanded="false"
         aria-controls="guide"
       >
-        <svg class="ico"><use href="#i-info" /></svg>
+        <svg class="ico"><use href="#i-tune" /></svg>
       </button>
       <button class="tool" id="close" aria-label="채팅 접기" title="채팅 접기 (Esc)">
         <svg class="ico"><use href="#i-x" /></svg>
       </button>
     </header>
-    <aside id="guide" hidden aria-label="단체 채팅 사용 안내">
-      <h2>단체 채팅 사용 안내</h2>
+    <aside id="guide" hidden aria-label="채팅 및 모델 설정">
+      <h2>채팅 · AI 모델 설정</h2>
+      <div class="model-settings" id="modelSettings">
+        <h3>AI별 사용 모델 선택</h3>
+        <div id="modelList"></div>
+        <p>Antigravity가 이미지를 처리할 때는 ACP 세션 모델을 사용합니다.</p>
+      </div>
+      <label><input type="checkbox" id="share" />현재 Lightroom 사진(미리보기 + 조회 가능한 보정값) 공유</label>
       <p>
         AI를 여러 명 선택할 수 있습니다. <b>@codex</b>, <b>@claude</b>, <b>@antigravity</b>를 쓰면 선택한 대상
         대신 지목한 AI에게 보냅니다. <b>@all</b>은 세 명 모두에게 보냅니다.
       </p>
-      <p>
-        <b>파일 첨부</b>로 고른 이미지 한 장만 선택한 AI에게 보냅니다. 긴 변은 최대 1,600px입니다. 보정 기록은
-        이 Mac에서만 확인합니다.
-      </p>
-      <label><input type="checkbox" id="share" />현재 Lightroom 사진(미리보기 + 조회 가능한 보정값) 공유</label>
-      <p>
-        이 Mac의 MCP와 로컬 프로그램에서 최근 메시지 100개를 읽을 수 있습니다. 채팅방 기록은 앱을 종료하면
-        사라집니다. AI 서비스에 전송한 내용은 각 서비스의 정책을 따릅니다.
-      </p>
       <p>Enter로 전송하고 Shift + Enter로 줄을 바꿉니다.</p>
-      <button id="dismiss">안내 닫기</button>
+      <button id="dismiss">설정 닫기</button>
     </aside>
     <section id="participants" aria-label="참여 AI 선택">
       <div class="row">
@@ -1230,6 +1272,78 @@
         busy = false,
         pending = false,
         connected = false;
+      const savedModels = (() => {
+        try {
+          return JSON.parse(localStorage.getItem('lightloom.models') || '{}') || {};
+        } catch {
+          return {};
+        }
+      })();
+      function saveModels() {
+        try {
+          localStorage.setItem('lightloom.models', JSON.stringify(savedModels));
+        } catch {}
+        post('setModels', { models: { ...savedModels } });
+      }
+      function renderModelSettings() {
+        const list = $('modelList');
+        if (!list) return;
+        list.replaceChildren();
+        for (const a of agents) {
+          const row = make('div', '', 'model-row ' + a.id);
+          const head = make('div', '', 'model-head');
+          head.append(badge(a.id), make('span', a.name));
+          const sel = document.createElement('select');
+          sel.setAttribute('aria-label', a.name + ' 모델 선택');
+          const presets = Array.isArray(a.presets) ? a.presets : [];
+          for (const opt of presets) {
+            const o = document.createElement('option');
+            o.value = opt.value;
+            o.textContent = opt.label;
+            sel.append(o);
+          }
+          const customOpt = document.createElement('option');
+          customOpt.value = '__custom__';
+          customOpt.textContent = '직접 입력…';
+          sel.append(customOpt);
+
+          const customInput = document.createElement('input');
+          customInput.type = 'text';
+          customInput.placeholder = '모델 ID 직접 입력 (예: gpt-5.4)';
+          customInput.maxLength = 80;
+
+          customInput.setAttribute('aria-label', a.name + ' 모델 ID 직접 입력');
+          const current = Object.hasOwn(savedModels, a.id) ? savedModels[a.id] : a.model || '';
+          const matchedPreset = presets.some((p) => p.value === current);
+          if (matchedPreset) {
+            sel.value = current;
+            customInput.hidden = true;
+          } else {
+            sel.value = '__custom__';
+            customInput.value = current;
+            customInput.hidden = false;
+          }
+
+          sel.onchange = () => {
+            if (sel.value === '__custom__') {
+              customInput.hidden = false;
+              customInput.focus();
+              savedModels[a.id] = customInput.value.trim();
+            } else {
+              customInput.hidden = true;
+              savedModels[a.id] = sel.value;
+            }
+            saveModels();
+          };
+          customInput.oninput = () => {
+            savedModels[a.id] = customInput.value.trim();
+            saveModels();
+          };
+
+          row.append(head, sel, customInput);
+          list.append(row);
+        }
+      }
       const name = (id) =>
         agents.find((a) => a.id === id)?.name ?? (id === 'studio' ? 'LightLoom' : '외부 AI');
       const labels = {
@@ -1573,9 +1687,13 @@
         switch (e.type) {
           case 'init':
             agents = e.agents;
+            if (e.models && typeof e.models === 'object') {
+              Object.assign(savedModels, e.models);
+            }
             for (const id of selected) if (!agents.some((a) => a.id === id && a.ready)) selected.delete(id);
             if (!selected.size && agents.some((a) => a.ready)) selected.add(agents.find((a) => a.ready).id);
             $('people').replaceChildren(...agents.map(participant));
+            renderModelSettings();
             feed.replaceChildren();
             $('intro').hidden = false;
             e.messages.forEach((m) => render(m, true));
@@ -1712,6 +1830,7 @@
           text: input.value,
           ids: [...selected],
           share: $('share').checked,
+          models: { ...savedModels },
           reference,
         });
       };
