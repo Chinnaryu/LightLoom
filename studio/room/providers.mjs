@@ -48,44 +48,96 @@ const agy = [
   '--print-timeout',
   '110s',
 ];
-const models = { antigravity: 'gemini-pro-orchestrator' };
+const defaultModels = {
+  codex: 'gpt-6.3-astra',
+  claude: 'claude-sonnet-5-6',
+  antigravity: 'Gemini Neon',
+};
+const defaultEfforts = {
+  codex: 'medium',
+  claude: 'medium',
+  antigravity: 'medium',
+};
 const roles = { codex: '빛과 명암, 디테일', claude: '색감과 분위기', antigravity: '의견 종합 및 보정 순서' };
 export const MODEL_PRESETS = {
   codex: [
-    { value: '', label: '기본값 (Codex CLI 기본 모델)' },
-    { value: 'gpt-5.4', label: 'gpt-5.4' },
-    { value: 'gpt-5.3-codex', label: 'gpt-5.3-codex' },
-    { value: 'gpt-5.2-codex', label: 'gpt-5.2-codex' },
-    { value: 'o3', label: 'o3' },
+    { value: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' },
+    { value: 'gpt-6.2-astra', label: 'GPT-6.2-Astra' },
+    { value: 'gpt-6.2-sol', label: 'GPT-6.2-Sol' },
+    { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
+    { value: 'gpt-6.1-sol', label: 'GPT-6.1-Sol' },
+    { value: 'gpt-6-astra', label: 'GPT-6-Astra' },
+    { value: 'gpt-6-sol', label: 'GPT-6-Sol' },
   ],
   claude: [
-    { value: '', label: '기본값 (Claude CLI 설정)' },
-    { value: 'opus', label: 'Claude Opus (최신)' },
-    { value: 'sonnet', label: 'Claude Sonnet (최신)' },
-    { value: 'haiku', label: 'Claude Haiku (빠름)' },
-    { value: 'claude-opus-4-6', label: 'claude-opus-4-6' },
-    { value: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
+    { value: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
+    { value: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' },
   ],
   antigravity: [
-    { value: 'gemini-pro-orchestrator', label: 'gemini-pro-orchestrator (기본)' },
-    { value: 'Gemini Neon (High)', label: 'Gemini Neon (High)' },
-    { value: 'Gemini Neon (Medium)', label: 'Gemini Neon (Medium)' },
-    { value: 'Gemini Neon (Low)', label: 'Gemini Neon (Low)' },
-    { value: 'Gemini Carbon (High)', label: 'Gemini Carbon (High)' },
-    { value: 'Gemini Carbon (Medium)', label: 'Gemini Carbon (Medium)' },
-    { value: 'Orchestrator (Neon)', label: 'Orchestrator (Neon)' },
-    { value: 'Orchestrator (Carbon)', label: 'Orchestrator (Carbon)' },
+    { value: 'Gemini Helium', label: '헬륨 (Gemini Helium)' },
+    { value: 'Gemini Neon', label: '네온 (Gemini Neon)' },
+    { value: 'Gemini Carbon', label: '카본 (Gemini Carbon)' },
   ],
 };
 
-const SAFE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/ ()-]{0,79}$/;
+export const EFFORT_PRESETS = {
+  codex: [
+    { value: 'low', label: '낮음 (Low)' },
+    { value: 'medium', label: '보통 (Medium)' },
+    { value: 'high', label: '높음 (High)' },
+    { value: 'xhigh', label: '매우 높음 (XHigh)' },
+    { value: 'max', label: '최대 (Max)' },
+    { value: 'ultra', label: '울트라 (Ultra)' },
+  ],
+  claude: [
+    { value: 'low', label: '낮음 (Low)' },
+    { value: 'medium', label: '보통 (Medium)' },
+    { value: 'high', label: '높음 (High)' },
+    { value: 'max', label: '최대 (Max)' },
+  ],
+  antigravity: [
+    { value: 'low', label: '낮음 (Low)' },
+    { value: 'medium', label: '보통 (Medium)' },
+    { value: 'high', label: '높음 (High)' },
+    { value: 'xhigh', label: '최고 (XHigh)' },
+  ],
+};
+
+const ALLOWED_MODELS = Object.fromEntries(
+  Object.entries(MODEL_PRESETS).map(([id, list]) => [id, new Set(list.map((p) => p.value))]),
+);
+const ALLOWED_EFFORTS = Object.fromEntries(
+  Object.entries(EFFORT_PRESETS).map(([id, list]) => [id, new Set(list.map((p) => p.value))]),
+);
+const ANTIGRAVITY_EFFORT_TITLES = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'XHigh',
+};
 
 export function sanitizeModel(id, rawModel) {
-  if (typeof rawModel !== 'string') return models[id] || '';
+  const fallback = defaultModels[id] || '';
+  if (typeof rawModel !== 'string') return fallback;
   const trimmed = rawModel.trim();
-  if (!trimmed) return models[id] || '';
-  if (!SAFE_MODEL_RE.test(trimmed)) return models[id] || '';
-  return trimmed;
+  if (!trimmed) return fallback;
+  return ALLOWED_MODELS[id]?.has(trimmed) ? trimmed : fallback;
+}
+
+export function sanitizeEffort(id, rawEffort) {
+  const fallback = defaultEfforts[id] || 'medium';
+  if (typeof rawEffort !== 'string') return fallback;
+  const trimmed = rawEffort.trim().toLowerCase();
+  if (!trimmed) return fallback;
+  return ALLOWED_EFFORTS[id]?.has(trimmed) ? trimmed : fallback;
+}
+
+export function resolveAntigravityModel(rawModel, rawEffort) {
+  const model = sanitizeModel('antigravity', rawModel);
+  let effort = sanitizeEffort('antigravity', rawEffort);
+  // Gemini Carbon supports Low / Medium / High (no XHigh tier).
+  if (model === 'Gemini Carbon' && effort === 'xhigh') effort = 'high';
+  return `${model} (${ANTIGRAVITY_EFFORT_TITLES[effort] || 'Medium'})`;
 }
 
 export const ids = Object.keys(roles);
@@ -94,9 +146,11 @@ export function providers() {
     id,
     name: AGENT_PROFILES[id].name,
     role: roles[id],
-    model: models[id] || '',
+    model: defaultModels[id] || '',
+    effort: defaultEfforts[id] || 'medium',
     presets: MODEL_PRESETS[id] || [],
-    ready: !!locate(models[id] ? 'agy' : id),
+    effortPresets: EFFORT_PRESETS[id] || [],
+    ready: !!locate(id === 'antigravity' ? 'agy' : id),
   }));
 }
 export const ALLOWED_ROOM_ACTIONS = new Set([
@@ -254,9 +308,10 @@ function sendAcp(child, cwd, prompt, reference, finish) {
   request(1, 'initialize', { protocolVersion: 1, clientCapabilities: {} });
 }
 
-export async function ask(id, prompt, cwd, signal, reference = null, modelOverride = '') {
+export async function ask(id, prompt, cwd, signal, reference = null, modelOverride = '', effortOverride = '') {
   let dir;
   const chosenModel = sanitizeModel(id, modelOverride);
+  const chosenEffort = sanitizeEffort(id, effortOverride);
   try {
     const file = () => {
       dir = mkdtempSync(path.join(tmpdir(), 'lightloom-'));
@@ -265,11 +320,11 @@ export async function ask(id, prompt, cwd, signal, reference = null, modelOverri
       return image;
     };
     try {
-      return await run(id, prompt, cwd, signal, reference, file, chosenModel);
+      return await run(id, prompt, cwd, signal, reference, file, chosenModel, chosenEffort);
     } catch (err) {
       // If Antigravity ACP image handoff fails or model lacks image capability, gracefully fall back to text + full Lightroom state
       if (id === 'antigravity' && reference && !signal.aborted) {
-        return await run(id, prompt, cwd, signal, null, file, chosenModel);
+        return await run(id, prompt, cwd, signal, null, file, chosenModel, chosenEffort);
       }
       throw err;
     }
@@ -277,12 +332,12 @@ export async function ask(id, prompt, cwd, signal, reference = null, modelOverri
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
 }
-function run(id, prompt, cwd, signal, reference, file, chosenModel = '') {
+function run(id, prompt, cwd, signal, reference, file, chosenModel = '', chosenEffort = '') {
   signal.throwIfAborted();
   const acp = id === 'antigravity' && !!reference;
   const claudeImage = id === 'claude' && !!reference;
   if (!ids.includes(id)) throw Error('참가자를 확인하세요.');
-  const bin = locate(models[id] ? 'agy' : id);
+  const bin = locate(id === 'antigravity' ? 'agy' : id);
   if (!bin) throw Error('CLI가 설치되어 있지 않습니다.');
   const check = (args) =>
     execFileSync(bin, args, { env, cwd, timeout: 9000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -293,6 +348,7 @@ function run(id, prompt, cwd, signal, reference, file, chosenModel = '') {
     args = [
       'exec',
       ...(chosenModel ? ['--model', chosenModel] : []),
+      ...(chosenEffort ? ['-c', `model_reasoning_effort="${chosenEffort}"`] : []),
       '--ignore-user-config',
       '--ignore-rules',
       '--no-read-memories',
@@ -316,6 +372,7 @@ function run(id, prompt, cwd, signal, reference, file, chosenModel = '') {
     args = [
       '-p',
       ...(chosenModel ? ['--model', chosenModel] : []),
+      ...(chosenEffort ? ['--effort', chosenEffort] : []),
       '--setting-sources',
       'user',
       '--tools',
@@ -331,7 +388,7 @@ function run(id, prompt, cwd, signal, reference, file, chosenModel = '') {
   } else if (acp) {
     args = ['acp', '--sandbox', '--disable-telemetry', '--include-default-customizations=false'];
   } else {
-    args = [...agy, '--model', chosenModel || models[id], '-p', prompt];
+    args = [...agy, '--model', resolveAntigravityModel(chosenModel, chosenEffort), '-p', prompt];
   }
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
@@ -385,7 +442,7 @@ function run(id, prompt, cwd, signal, reference, file, chosenModel = '') {
         }) + '\n',
       );
     } else {
-      child.stdin.end(models[id] ? undefined : prompt);
+      child.stdin.end(id === 'antigravity' ? undefined : prompt);
       child.stdout.setEncoding('utf8').on('data', (s) => {
         out = (out + s).slice(-64000);
       });

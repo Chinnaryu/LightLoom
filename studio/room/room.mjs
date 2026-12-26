@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createRuntime } from '../../server.mjs';
 import { AGENT_PROFILES } from '../../src/studio/control-map.mjs';
-import { ids, providers, ask, buildPrompt, parseReply, sanitizeModel } from './providers.mjs';
+import { ids, providers, ask, buildPrompt, parseReply, sanitizeModel, sanitizeEffort } from './providers.mjs';
 
 const externalAgentIds = new Set(Object.keys(AGENT_PROFILES));
 
@@ -65,12 +65,13 @@ export function editRows(history) {
   return rows;
 }
 
-export function room(send, dispatch, invoke, { savedModels = {}, saveModels = null } = {}) {
+export function room(send, dispatch, invoke, { savedModels = {}, savedEfforts = {}, saveModels = null } = {}) {
   const messages = [],
     busy = new Map(),
     offers = new Map(),
     plans = new Map();
-  let modelPrefs = { ...savedModels };
+  let modelPrefs = Object.fromEntries(ids.map((id) => [id, sanitizeModel(id, savedModels[id])]));
+  let effortPrefs = Object.fromEntries(ids.map((id) => [id, sanitizeEffort(id, savedEfforts[id])]));
   let making = false;
   function emit(data) {
     const msg = { id: randomUUID(), ts: Date.now(), ...data, text: scrub(data.text) };
@@ -118,7 +119,7 @@ export function room(send, dispatch, invoke, { savedModels = {}, saveModels = nu
     if (['applyPreset', 'applyProfile'].includes(a)) return 'lr_presets_and_profiles';
     return 'lr_quick_action';
   }
-  async function reply(id, text, reference, context, modelOverride = '') {
+  async function reply(id, text, reference, context, modelOverride = '', effortOverride = '') {
     const controller = new AbortController();
     busy.set(id, controller);
     update();
@@ -129,6 +130,7 @@ export function room(send, dispatch, invoke, { savedModels = {}, saveModels = nu
         controller.signal,
         reference,
         sanitizeModel(id, modelOverride),
+        sanitizeEffort(id, effortOverride),
       );
       const { text: answer, delta, actions } = parseReply(response, context?.values);
       const hasProposal = Boolean(delta || (actions && actions.length));
@@ -143,21 +145,29 @@ export function room(send, dispatch, invoke, { savedModels = {}, saveModels = nu
   }
   async function act(body) {
     if (body.action === 'init') {
-      send({ type: 'init', agents: providers(), messages, models: modelPrefs });
+      send({ type: 'init', agents: providers(), messages, models: modelPrefs, efforts: effortPrefs });
       update();
       return;
     }
     if (body.action === 'setModels') {
+      let changed = false;
       if (body.models && typeof body.models === 'object') {
-        const next = {};
         for (const id of ids) {
           if (typeof body.models[id] === 'string') {
-            next[id] = sanitizeModel(id, body.models[id]);
+            modelPrefs[id] = sanitizeModel(id, body.models[id]);
+            changed = true;
           }
         }
-        modelPrefs = next;
-        if (saveModels) saveModels(modelPrefs);
       }
+      if (body.efforts && typeof body.efforts === 'object') {
+        for (const id of ids) {
+          if (typeof body.efforts[id] === 'string') {
+            effortPrefs[id] = sanitizeEffort(id, body.efforts[id]);
+            changed = true;
+          }
+        }
+      }
+      if (changed && saveModels) saveModels({ models: modelPrefs, efforts: effortPrefs });
       return;
     }
     if (body.action === 'cancel') {
@@ -201,18 +211,20 @@ export function room(send, dispatch, invoke, { savedModels = {}, saveModels = nu
         if (!text || text.length > 3000) throw Error('질문은 1~3,000자로 입력하세요.');
         const chosen = targets(text, body.ids);
         const modelMap = body.models && typeof body.models === 'object' ? { ...modelPrefs, ...body.models } : modelPrefs;
-        if (body.models && typeof body.models === 'object' && saveModels) {
+        const effortMap = body.efforts && typeof body.efforts === 'object' ? { ...effortPrefs, ...body.efforts } : effortPrefs;
+        if ((body.models || body.efforts) && saveModels) {
           for (const id of ids) {
-            if (typeof body.models[id] === 'string') modelPrefs[id] = sanitizeModel(id, body.models[id]);
+            if (typeof body.models?.[id] === 'string') modelPrefs[id] = sanitizeModel(id, body.models[id]);
+            if (typeof body.efforts?.[id] === 'string') effortPrefs[id] = sanitizeEffort(id, body.efforts[id]);
           }
-          saveModels(modelPrefs);
+          saveModels({ models: modelPrefs, efforts: effortPrefs });
         }
         const context = body.share ? await readValues() : null;
         const effectiveReference = reference ?? (context ? await readLivePreviewBase64() : null);
         emit({ agentId: 'user', text, targets: chosen, shared: !!context, attached: !!effectiveReference });
         send({ type: 'sent' });
         await Promise.all(
-          chosen.map((id) => reply(id, text, effectiveReference, context, modelMap[id] ?? '')),
+          chosen.map((id) => reply(id, text, effectiveReference, context, modelMap[id] ?? '', effortMap[id] ?? '')),
         );
       } else if (body.action === 'preview') {
         const offer = offers.get(body.id);
@@ -350,8 +362,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const modelsFile = runtime.config.stateDir + '/room-models.json';
   mkdirSync(cwd, { recursive: true, mode: 0o700 });
   let savedModels = {};
+  let savedEfforts = {};
   try {
-    if (existsSync(modelsFile)) savedModels = JSON.parse(readFileSync(modelsFile, 'utf8')) || {};
+    if (existsSync(modelsFile)) {
+      const parsed = JSON.parse(readFileSync(modelsFile, 'utf8')) || {};
+      if (parsed && typeof parsed === 'object' && ('models' in parsed || 'efforts' in parsed)) {
+        savedModels = parsed.models && typeof parsed.models === 'object' ? parsed.models : {};
+        savedEfforts = parsed.efforts && typeof parsed.efforts === 'object' ? parsed.efforts : {};
+      } else if (parsed && typeof parsed === 'object') {
+        savedModels = parsed;
+      }
+    }
   } catch {}
   const saveModels = (next) => {
     try {
@@ -362,8 +383,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const r = room(
     send,
     (tool, args) => runtime.handlers.dispatch(tool, args),
-    (id, prompt, signal, reference, modelOverride) => ask(id, prompt, cwd, signal, reference, modelOverride),
-    { savedModels, saveModels },
+    (id, prompt, signal, reference, modelOverride, effortOverride) =>
+      ask(id, prompt, cwd, signal, reference, modelOverride, effortOverride),
+    { savedModels, savedEfforts, saveModels },
   );
   const server = bridge(r);
   server.on('error', () =>

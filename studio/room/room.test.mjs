@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { room, bridge, targets } from './room.mjs';
-import { ids, parseReply, sanitizeModel } from './providers.mjs';
+import { ids, parseReply, sanitizeModel, sanitizeEffort, resolveAntigravityModel, MODEL_PRESETS } from './providers.mjs';
 
 test('Explicit mentions replace selection, @all includes only active agents', () => {
   assert.deepEqual(ids, ['codex', 'claude', 'antigravity']);
@@ -200,20 +200,45 @@ test('parseReply and room apply both LR_DELTA sliders and allowlisted LR_ACTIONS
   assert.ok(appliedCalls.some(([n, a]) => n === 'lr_rate_and_organize' && a.action === 'setRating' && a.rating === 5));
 });
 
-test('sanitizeModel accepts valid model names, rejects flag injection, and room forwards selected models', async () => {
-  assert.equal(sanitizeModel('codex', 'gpt-5.4'), 'gpt-5.4');
-  assert.equal(sanitizeModel('claude', 'opus'), 'opus');
-  assert.equal(sanitizeModel('antigravity', 'Gemini Neon (High)'), 'Gemini Neon (High)');
-  assert.equal(sanitizeModel('codex', '--evil-flag'), '');
-  assert.equal(sanitizeModel('claude', 'opus; rm -rf /'), '');
-  assert.equal(sanitizeModel('antigravity', '../bad'), 'gemini-pro-orchestrator');
+test('MODEL_PRESETS restrict to requested families, sanitizeModel/sanitizeEffort reject invalid inputs, and room forwards per-AI model and effort', async () => {
+  assert.deepEqual(
+    MODEL_PRESETS.codex.map((p) => p.value),
+    ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol'],
+  );
+  assert.deepEqual(
+    MODEL_PRESETS.claude.map((p) => p.value),
+    ['claude-opus-5-6', 'claude-sonnet-5-6'],
+  );
+  assert.deepEqual(
+    MODEL_PRESETS.antigravity.map((p) => p.value),
+    ['Gemini Helium', 'Gemini Neon', 'Gemini Carbon'],
+  );
 
-  const seenModels = {};
+  assert.equal(sanitizeModel('codex', 'gpt-6.2-sol'), 'gpt-6.2-sol');
+  assert.equal(sanitizeModel('codex', 'gpt-5.4'), 'gpt-6.3-astra');
+  assert.equal(sanitizeModel('codex', '--evil-flag'), 'gpt-6.3-astra');
+  assert.equal(sanitizeModel('claude', 'claude-opus-5-6'), 'claude-opus-5-6');
+  assert.equal(sanitizeModel('claude', 'claude-opus-4-6'), 'claude-sonnet-5-6');
+  assert.equal(sanitizeModel('claude', 'opus; rm -rf /'), 'claude-sonnet-5-6');
+  assert.equal(sanitizeModel('antigravity', 'Gemini Helium'), 'Gemini Helium');
+  assert.equal(sanitizeModel('antigravity', '../bad'), 'Gemini Neon');
+
+  assert.equal(sanitizeEffort('codex', 'ultra'), 'ultra');
+  assert.equal(sanitizeEffort('codex', '--inject'), 'medium');
+  assert.equal(sanitizeEffort('claude', 'max'), 'max');
+  assert.equal(sanitizeEffort('claude', 'ultra'), 'medium');
+  assert.equal(sanitizeEffort('antigravity', 'xhigh'), 'xhigh');
+
+  assert.equal(resolveAntigravityModel('Gemini Helium', 'xhigh'), 'Gemini Helium (XHigh)');
+  assert.equal(resolveAntigravityModel('Gemini Neon', 'low'), 'Gemini Neon (Low)');
+  assert.equal(resolveAntigravityModel('Gemini Carbon', 'xhigh'), 'Gemini Carbon (High)');
+
+  const seen = {};
   const r = room(
     () => {},
     () => assert.fail(),
-    async (id, _prompt, _signal, _ref, model) => {
-      seenModels[id] = model;
+    async (id, _prompt, _signal, _ref, model, effort) => {
+      seen[id] = { model, effort };
       return 'ok';
     },
   );
@@ -222,11 +247,12 @@ test('sanitizeModel accepts valid model names, rejects flag injection, and room 
     ids: ['codex', 'claude', 'antigravity'],
     text: '테스트',
     share: false,
-    models: { codex: 'gpt-5.4', claude: 'sonnet', antigravity: 'Gemini Neon (High)' },
+    models: { codex: 'gpt-6.2-sol', claude: 'claude-opus-5-6', antigravity: 'Gemini Helium' },
+    efforts: { codex: 'high', claude: 'max', antigravity: 'xhigh' },
   });
-  assert.deepEqual(seenModels, {
-    codex: 'gpt-5.4',
-    claude: 'sonnet',
-    antigravity: 'Gemini Neon (High)',
+  assert.deepEqual(seen, {
+    codex: { model: 'gpt-6.2-sol', effort: 'high' },
+    claude: { model: 'claude-opus-5-6', effort: 'max' },
+    antigravity: { model: 'Gemini Helium', effort: 'xhigh' },
   });
 });
