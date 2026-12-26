@@ -27,6 +27,8 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
   private var lastEvent: TimeInterval = 0
   private var offset: CGFloat =
     UserDefaults.standard.object(forKey: "railOffset") as? CGFloat ?? 622
+  private var lastRect: NSRect?
+  private var missCount: Int = 0
   private var resources: URL { Bundle.main.resourceURL! }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -41,7 +43,18 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
       MainActor.assumeIsolated { self?.sync() }
     }
     RunLoop.main.add(tracker, forMode: .common)
+    let wsCenter = NSWorkspace.shared.notificationCenter
+    wsCenter.addObserver(
+      self, selector: #selector(handleWorkspaceChange),
+      name: NSWorkspace.didActivateApplicationNotification, object: nil)
+    wsCenter.addObserver(
+      self, selector: #selector(handleWorkspaceChange),
+      name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
     if showing { focusLightroom() }
+  }
+
+  @objc private func handleWorkspaceChange(_ notification: Notification) {
+    sync()
   }
 
   private func loadRoom() {
@@ -92,10 +105,15 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     overlay.ignoresMouseEvents = true
     overlay.contentView = cursors
     for window in [rail!, drawer!, overlay!] as [NSWindow] {
-      window.level = .floating
       window.hidesOnDeactivate = false
-      window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+      window.canHide = false
+      window.isReleasedWhenClosed = false
+      window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
     }
+    drawer.level = .floating
+    overlay.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+    rail.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
+    rail.worksWhenModal = true
   }
 
   private func startEngine() {
@@ -205,13 +223,13 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
       if showing { toggle() }
       return
     }
-    if action == "apply" {
+    if action == "apply" || action == "restore" {
       guard drawer.isVisible else { return }
       let alert = NSAlert()
-      alert.messageText = "Lightroom에 변경을 적용할까요?"
-      alert.informativeText = "미리보기에 표시된 변경을 현재 선택한 사진에 적용합니다. 사진과 변경 내용을 확인하세요."
+      alert.messageText = action == "restore" ? "적용 전 보정값으로 복원할까요?" : "Lightroom에 변경을 적용할까요?"
+      alert.informativeText = action == "restore" ? "현재 선택한 사진을 확인하세요." : "미리보기에 표시된 변경을 현재 선택한 사진에 적용합니다. 사진과 변경 내용을 확인하세요."
       alert.addButton(withTitle: "취소").keyEquivalent = "\u{1b}"
-      alert.addButton(withTitle: "적용")
+      alert.addButton(withTitle: action == "restore" ? "복원" : "적용")
       guard alert.runModal() == .alertSecondButtonReturn else { return }
     }
     guard var data = try? JSONSerialization.data(withJSONObject: body) else { return }
@@ -273,16 +291,38 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     }
   }
   private func lightroomRect() -> NSRect? {
-    guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
-    let frontID = front.bundleIdentifier ?? ""
-    let isLrOrSelf = frontID == lrID || frontID == Bundle.main.bundleIdentifier || NSApp.isActive
-    guard isLrOrSelf,
+    guard
       let lrApp = NSRunningApplication.runningApplications(withBundleIdentifier: lrID).first,
-      !lrApp.isHidden,
+      !lrApp.isHidden
+    else {
+      lastRect = nil
+      missCount = 0
+      return nil
+    }
+    if let front = NSWorkspace.shared.frontmostApplication {
+      let frontID = front.bundleIdentifier ?? ""
+      let selfID = Bundle.main.bundleIdentifier ?? ""
+      let isLrOrSelf =
+        frontID == lrID || frontID.hasPrefix(lrID + ".") || frontID == selfID || NSApp.isActive
+      // Hide only when the user genuinely switches to another regular desktop app,
+      // ignoring transient IME, menu bar extras, Spotlight, and Adobe helper processes.
+      if !isLrOrSelf && front.activationPolicy == .regular {
+        lastRect = nil
+        missCount = 0
+        return nil
+      }
+    }
+    guard
       let list = CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
       let h = NSScreen.screens.first?.frame.height
-    else { return nil }
+    else {
+      if let cached = lastRect, missCount < 4 {
+        missCount += 1
+        return cached
+      }
+      return nil
+    }
     var bestRect: NSRect?
     var bestArea: CGFloat = 0
     for w in list {
@@ -299,7 +339,18 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
         bestRect = NSRect(x: x, y: h - y - height, width: width, height: height)
       }
     }
-    return bestRect
+    if let rect = bestRect {
+      lastRect = rect
+      missCount = 0
+      return rect
+    }
+    // Tolerate brief CGWindow hiccups during Lightroom full-screen / popover / resize transitions.
+    if let cached = lastRect, missCount < 4 {
+      missCount += 1
+      return cached
+    }
+    lastRect = nil
+    return nil
   }
   private func sync() {
     if picking { return }
@@ -307,9 +358,10 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
       for w in [rail!, drawer!, overlay!] as [NSWindow] where w.isVisible { w.orderOut(nil) }
       return
     }
-    func place(_ w: NSWindow, _ frame: NSRect) {
+    func place(_ w: NSWindow, _ frame: NSRect, alwaysFront: Bool = false) {
+      let wasHidden = !w.isVisible
       if w.frame != frame { w.setFrame(frame, display: true) }
-      if !w.isVisible { w.orderFrontRegardless() }
+      if wasHidden || alwaysFront { w.orderFrontRegardless() }
     }
     if animation != nil { place(overlay, r) }
     if showing {
@@ -325,11 +377,13 @@ final class RoomDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandle
     } else if drawer.isVisible {
       drawer.orderOut(nil)
     }
-    // Keep the rail button clamped inside Lightroom's right rail and always on top so it never disappears.
+    // Keep the rail button clamped inside Lightroom's right rail and always ordered above Lightroom & drawer.
     let minY = r.minY + 24
     let maxY = max(minY, r.maxY - 68)
     let clampedY = min(maxY, max(minY, r.maxY - offset - 34))
-    place(rail, NSRect(x: r.maxX - 43, y: clampedY, width: 34, height: 34))
+    let railWasHidden = !rail.isVisible
+    place(rail, NSRect(x: r.maxX - 43, y: clampedY, width: 34, height: 34), alwaysFront: true)
+    if railWasHidden { button.needsDisplay = true }
   }
   private func focusLightroom() {
     if let lr = NSRunningApplication.runningApplications(withBundleIdentifier: lrID).first {

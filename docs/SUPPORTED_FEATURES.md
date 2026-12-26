@@ -1,6 +1,6 @@
 # 지원 가능한 Lightroom 기능 목록 및 한계 (SUPPORTED_FEATURES.md)
 
-대상: Adobe Lightroom (Cloud Desktop) `10.1` Controller API + `lightroom-controller-mcp v1.3.0`
+대상: Adobe Lightroom (Cloud Desktop) `10.1` Controller API + `lightroom-controller-mcp v1.4.0`
 
 ---
 

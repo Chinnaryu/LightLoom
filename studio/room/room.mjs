@@ -5,7 +5,18 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createRuntime } from '../../server.mjs';
 import { AGENT_PROFILES } from '../../src/studio/control-map.mjs';
-import { ids, providers, ask, buildPrompt, parseReply, sanitizeModel, sanitizeEffort } from './providers.mjs';
+import {
+  ids,
+  providers,
+  ask,
+  buildPrompt,
+  buildConferencePrompt,
+  findPhotoReferences,
+  parseReply,
+  sanitizeModel,
+  sanitizeEffort,
+  verifyModelSettings,
+} from './providers.mjs';
 
 const externalAgentIds = new Set(Object.keys(AGENT_PROFILES));
 
@@ -65,14 +76,27 @@ export function editRows(history) {
   return rows;
 }
 
-export function room(send, dispatch, invoke, { savedModels = {}, savedEfforts = {}, saveModels = null } = {}) {
+export function room(
+  send,
+  dispatch,
+  invoke,
+  {
+    savedModels = {},
+    savedEfforts = {},
+    saveModels = null,
+    findReferences = findPhotoReferences,
+    verifyModels = verifyModelSettings,
+  } = {},
+) {
   const messages = [],
     busy = new Map(),
     offers = new Map(),
-    plans = new Map();
+    plans = new Map(),
+    restores = new Map();
   let modelPrefs = Object.fromEntries(ids.map((id) => [id, sanitizeModel(id, savedModels[id])]));
   let effortPrefs = Object.fromEntries(ids.map((id) => [id, sanitizeEffort(id, savedEfforts[id])]));
   let making = false;
+  let conferenceCancelled = false;
   function emit(data) {
     const msg = { id: randomUUID(), ts: Date.now(), ...data, text: scrub(data.text) };
     messages.push(msg);
@@ -80,6 +104,7 @@ export function room(send, dispatch, invoke, { savedModels = {}, savedEfforts = 
       const old = messages.shift();
       offers.delete(old.id);
       plans.delete(old.id);
+      restores.delete(old.id);
     }
     send({ type: 'message', msg });
     return msg;
@@ -123,25 +148,216 @@ export function room(send, dispatch, invoke, { savedModels = {}, savedEfforts = 
     const controller = new AbortController();
     busy.set(id, controller);
     update();
+    const chosenModel = sanitizeModel(id, modelOverride);
+    const chosenEffort = sanitizeEffort(id, effortOverride);
     try {
       const response = await invoke(
         id,
         buildPrompt(id, text, !!reference, context?.values, context?.photo),
         controller.signal,
         reference,
-        sanitizeModel(id, modelOverride),
-        sanitizeEffort(id, effortOverride),
+        chosenModel,
+        chosenEffort,
       );
       const { text: answer, delta, actions } = parseReply(response, context?.values);
       const hasProposal = Boolean(delta || (actions && actions.length));
-      const m = emit({ agentId: id, text: answer, proposal: hasProposal, shared: !!context });
+      const m = emit({
+        agentId: id,
+        text: answer,
+        proposal: hasProposal,
+        shared: !!context,
+        model: chosenModel,
+        effort: chosenEffort,
+      });
       if (hasProposal) offers.set(m.id, { delta, actions, fingerprint: context.fingerprint, agentId: id });
     } catch (e) {
-      emit({ agentId: id, problem: true, text: e.message });
+      emit({ agentId: id, problem: true, text: e.message, model: chosenModel, effort: chosenEffort });
     } finally {
       busy.delete(id);
       update();
     }
+  }
+  async function conferenceTurn(id, round, stageLabel, goal, reference, context, references, transcript, modelMap, effortMap) {
+    const controller = new AbortController();
+    busy.set(id, controller);
+    update();
+    const chosenModel = sanitizeModel(id, modelMap[id]);
+    const chosenEffort = sanitizeEffort(id, effortMap[id]);
+    try {
+      const prompt = buildConferencePrompt(id, {
+        round,
+        goal,
+        attached: !!reference,
+        values: context?.values,
+        photoState: context?.photo,
+        references,
+        transcript,
+      });
+      const response = await invoke(id, prompt, controller.signal, reference, chosenModel, chosenEffort);
+      const parsed = parseReply(response, context?.values);
+      const m = emit({
+        agentId: id,
+        text: parsed.text,
+        stage: stageLabel,
+        shared: !!context,
+        model: chosenModel,
+        effort: chosenEffort,
+      });
+      return { id, msgId: m.id, ...parsed };
+    } catch (e) {
+      emit({
+        agentId: id,
+        problem: true,
+        text: e.message,
+        stage: stageLabel,
+        model: chosenModel,
+        effort: chosenEffort,
+      });
+      return null;
+    } finally {
+      busy.delete(id);
+      update();
+    }
+  }
+  async function runConference(body) {
+    const reference = body.reference ?? null;
+    if (
+      reference !== null &&
+      (typeof reference !== 'string' ||
+        reference.length > 7000000 ||
+        reference.length % 4 ||
+        !reference.startsWith('/9j/') ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(reference) ||
+        Buffer.from(reference, 'base64').readUInt16BE(Buffer.byteLength(reference, 'base64') - 2) !== 0xffd9)
+    )
+      throw Error('첨부 이미지를 확인하세요.');
+
+    const goal =
+      scrub(body.text || '').trim() ||
+      '현재 사진을 분석하고 어울리는 보정 레퍼런스를 찾아 합의된 보정 방향과 수치를 정해 적용해 주세요.';
+    if (goal.length > 3000) throw Error('질문은 3,000자 이내로 입력하세요.');
+
+    const modelMap = body.models && typeof body.models === 'object' ? { ...modelPrefs, ...body.models } : modelPrefs;
+    const effortMap = body.efforts && typeof body.efforts === 'object' ? { ...effortPrefs, ...body.efforts } : effortPrefs;
+    if ((body.models || body.efforts) && saveModels) {
+      for (const id of ids) {
+        if (typeof body.models?.[id] === 'string') modelPrefs[id] = sanitizeModel(id, body.models[id]);
+        if (typeof body.efforts?.[id] === 'string') effortPrefs[id] = sanitizeEffort(id, body.efforts[id]);
+      }
+      saveModels({ models: modelPrefs, efforts: effortPrefs });
+    }
+
+    conferenceCancelled = false;
+    const context = await readValues();
+    const effectiveReference = reference ?? (await readLivePreviewBase64());
+    const references = await findReferences(goal, context.photo);
+    if (conferenceCancelled) return;
+
+    emit({
+      agentId: 'user',
+      text: goal,
+      targets: ids,
+      shared: true,
+      attached: !!effectiveReference,
+      conference: true,
+    });
+    send({ type: 'sent' });
+
+    const refSummary = references.map((r) => `• ${r.name}`).join('\n');
+    emit({
+      agentId: 'studio',
+      system: true,
+      stage: 'AI 회의 시작',
+      text:
+        'Codex(빛·디테일), Claude Code(레퍼런스·색감), Antigravity(합의·보정 의장)가 현재 사진으로 회의를 시작합니다.\n탐색된 레퍼런스 후보:\n' +
+        refSummary,
+    });
+
+    const transcript = [];
+    // Round 1: Parallel photo diagnosis & reference discovery
+    const r1 = await Promise.all([
+      conferenceTurn('codex', 1, '회의 1/3 · 빛·디테일 진단', goal, effectiveReference, context, references, transcript, modelMap, effortMap),
+      conferenceTurn('claude', 1, '회의 1/3 · 레퍼런스·색감 제안', goal, effectiveReference, context, references, transcript, modelMap, effortMap),
+    ]);
+    if (conferenceCancelled) return;
+    for (const turn of r1) {
+      if (turn?.text) transcript.push({ round: 1, agent: turn.id, text: turn.text.slice(0, 1400) });
+    }
+
+    // Round 2: Cross-review & alignment between Codex and Claude Code
+    const r2 = await Promise.all([
+      conferenceTurn('codex', 2, '회의 2/3 · 빛·명암 조율', goal, effectiveReference, context, references, transcript, modelMap, effortMap),
+      conferenceTurn('claude', 2, '회의 2/3 · 레퍼런스·색감 확정', goal, effectiveReference, context, references, transcript, modelMap, effortMap),
+    ]);
+    if (conferenceCancelled) return;
+    for (const turn of r2) {
+      if (turn?.text) transcript.push({ round: 2, agent: turn.id, text: turn.text.slice(0, 1400) });
+    }
+
+    // Round 3: Antigravity synthesizes consensus & outputs executable LR_DELTA / LR_ACTIONS
+    const finalTurn = await conferenceTurn(
+      'antigravity',
+      3,
+      '회의 3/3 · 최종 합의 및 보정안',
+      goal,
+      effectiveReference,
+      context,
+      references,
+      transcript,
+      modelMap,
+      effortMap,
+    );
+    if (conferenceCancelled) return;
+
+    const winner =
+      (finalTurn && (finalTurn.delta || finalTurn.actions?.length) && finalTurn) ||
+      r2.find((t) => t && (t.delta || t.actions?.length)) ||
+      r1.find((t) => t && (t.delta || t.actions?.length)) ||
+      null;
+
+    if (!winner) {
+      notify('회의는 완료되었지만 적용 가능한 보정 수치가 생성되지 않았습니다.');
+      return;
+    }
+
+    if ((await readValues()).fingerprint !== context.fingerprint) {
+      notify('회의 중 사진이나 보정값이 변경되었습니다. 회의를 다시 시작하세요.');
+      return;
+    }
+
+    let plan = null;
+    const changes = [];
+    if (winner.delta && Object.keys(winner.delta).length > 0) {
+      const parameters = Object.keys(winner.delta);
+      await dispatch('lr_get_parameter_range', { parameters });
+      const res = await dispatch('lr_preview_edit_plan', {
+        expectedPhotoLabel: 'Lightroom selected photo',
+        mode: 'delta',
+        adjustments: winner.delta,
+        intent: `AI 회의 합의 보정: ${goal.slice(0, 120)}`,
+      });
+      plan = res.plan;
+      if (plan.photoFingerprint !== context.fingerprint) throw Error('보정값 변경이 감지되었습니다.');
+      changes.push(...(plan.changes || []));
+    }
+    if (Array.isArray(winner.actions)) {
+      for (const actItem of winner.actions) {
+        changes.push({
+          parameter: `액션: ${actItem.action}`,
+          before: '-',
+          after: actItem.argument ?? actItem.rating ?? actItem.flag ?? actItem.colorLabel ?? actItem.maskType ?? actItem.id ?? '실행',
+        });
+      }
+    }
+
+    const card = emit({
+      agentId: 'studio',
+      system: true,
+      stage: '회의 합의 미리보기',
+      text: '현재 선택 사진 · 회의 합의 변경 미리보기',
+      changes,
+    });
+    plans.set(card.id, { plan, actions: winner.actions || null, fingerprint: context.fingerprint, conference: true });
   }
   async function act(body) {
     if (body.action === 'init') {
@@ -170,7 +386,15 @@ export function room(send, dispatch, invoke, { savedModels = {}, savedEfforts = 
       if (changed && saveModels) saveModels({ models: modelPrefs, efforts: effortPrefs });
       return;
     }
+    if (body.action === 'verifyModels') {
+      const m = body.models && typeof body.models === 'object' ? { ...modelPrefs, ...body.models } : modelPrefs;
+      const e = body.efforts && typeof body.efforts === 'object' ? { ...effortPrefs, ...body.efforts } : effortPrefs;
+      const report = await verifyModels(m, e);
+      send({ type: 'modelCheck', report });
+      return;
+    }
     if (body.action === 'cancel') {
+      conferenceCancelled = true;
       for (const c of busy.values()) c.abort();
       return;
     }
@@ -226,6 +450,19 @@ export function room(send, dispatch, invoke, { savedModels = {}, savedEfforts = 
         await Promise.all(
           chosen.map((id) => reply(id, text, effectiveReference, context, modelMap[id] ?? '', effortMap[id] ?? '')),
         );
+      } else if (body.action === 'conference') {
+        await runConference(body);
+      } else if (body.action === 'restore') {
+        const stored = restores.get(body.id);
+        if (!stored) throw Error('복원할 스냅샷이 만료되었습니다.');
+        if ((await readValues()).fingerprint !== stored.fingerprint)
+          throw Error('사진이나 보정값이 달라져 복원할 수 없습니다.');
+        await dispatch('lr_restore_snapshot', {
+          snapshotId: stored.snapshotId,
+          expectedPhotoLabel: 'Lightroom selected photo',
+        });
+        restores.delete(body.id);
+        notify('회의 적용 전 상태로 사진을 복원했습니다.');
       } else if (body.action === 'preview') {
         const offer = offers.get(body.id);
         if (!offer) throw Error('제안이 만료되었습니다.');
@@ -267,11 +504,13 @@ export function room(send, dispatch, invoke, { savedModels = {}, savedEfforts = 
         plans.delete(body.id);
         if ((await readValues()).fingerprint !== stored.fingerprint)
           throw Error('사진이나 보정값이 달라졌습니다. 다시 질문하세요.');
+        let snapshotId;
         if (stored.plan) {
-          await dispatch('lr_apply_edit_plan', {
+          const applied = await dispatch('lr_apply_edit_plan', {
             planId: stored.plan.planId,
             planHash: stored.plan.planHash,
           });
+          snapshotId = applied?.preEditSnapshotId;
         }
         if (Array.isArray(stored.actions)) {
           for (const actItem of stored.actions) {
@@ -281,6 +520,18 @@ export function room(send, dispatch, invoke, { savedModels = {}, savedEfforts = 
           }
         }
         notify('보정을 적용했습니다.');
+        if (stored.conference && snapshotId) {
+          const { fingerprint } = await readValues();
+          const card = emit({
+            agentId: 'studio',
+            system: true,
+            stage: '회의 합의 보정 적용 완료',
+            text: '슬라이더 보정의 적용 전 상태를 복원할 수 있습니다.',
+            applied: true,
+            restorable: true,
+          });
+          restores.set(card.id, { snapshotId, fingerprint });
+        }
       } else throw Error('지원하지 않는 요청입니다.');
     } finally {
       making = false;
@@ -385,7 +636,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     (tool, args) => runtime.handlers.dispatch(tool, args),
     (id, prompt, signal, reference, modelOverride, effortOverride) =>
       ask(id, prompt, cwd, signal, reference, modelOverride, effortOverride),
-    { savedModels, savedEfforts, saveModels },
+    {
+      savedModels,
+      savedEfforts,
+      saveModels,
+      verifyModels: (m, e) => verifyModelSettings(m, e, cwd),
+    },
   );
   const server = bridge(r);
   server.on('error', () =>

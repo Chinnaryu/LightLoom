@@ -190,7 +190,7 @@
       #guide p + p {
         margin-top: 10px;
       }
-      #guide button {
+      #guide > button {
         margin-top: 12px;
         color: var(--blue);
         min-height: 25px;
@@ -264,6 +264,70 @@
       }
       .model-row select:focus {
         border-color: var(--blue);
+      }
+      .verify-btn {
+        width: 100%;
+        min-height: 30px;
+        padding: 5px 10px;
+        border-radius: 7px;
+        background: var(--blue-bg);
+        color: var(--blue);
+        font-size: 0.76rem;
+        font-weight: 600;
+      }
+      .verify-btn:enabled:hover {
+        background: #324a66;
+      }
+      .model-check {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding-top: 4px;
+        border-top: 1px solid var(--line);
+      }
+      .check-item {
+        font-size: 0.72rem;
+        line-height: 1.45;
+        color: var(--soft);
+      }
+      .check-item strong {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .check-item.ok strong::before {
+        content: '● ';
+        color: var(--codex);
+      }
+      .check-item.fail strong::before {
+        content: '● ';
+        color: var(--negative);
+      }
+      .check-item code {
+        display: block;
+        margin-top: 2px;
+        font: 0.68rem/1.4 ui-monospace, monospace;
+        color: #cdd8ea;
+        background: var(--base);
+        padding: 3px 5px;
+        border-radius: 4px;
+        word-break: break-all;
+      }
+      .stage-tag,
+      .model-tag {
+        font-size: 0.68rem;
+        font-weight: 500;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: #ffffff0e;
+        color: var(--dim);
+        white-space: nowrap;
+      }
+      .stage-tag {
+        background: color-mix(in srgb, var(--antigravity) 18%, var(--base));
+        color: #dfd0ff;
+      }
+      .author {
+        flex-wrap: wrap;
       }
       #participants {
         padding: 5px 14px 12px;
@@ -671,7 +735,7 @@
       }
       .bar {
         display: flex;
-        gap: 3px;
+        gap: 2px;
         align-items: center;
         margin-top: 10px;
       }
@@ -679,14 +743,21 @@
       #guide label {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
         border-radius: 8px;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 500;
-        padding: 6px 8px;
-        min-height: 32px;
+        padding: 5px 6px;
+        min-height: 30px;
         color: var(--soft);
         cursor: pointer;
+        white-space: nowrap;
+      }
+      #guide label {
+        white-space: normal;
+        font-size: 12.5px;
+        padding: 6px 8px;
+        gap: 6px;
       }
       #guide label {
         margin: 8px 0;
@@ -705,6 +776,11 @@
       #shareToggle[aria-pressed='true'] {
         color: var(--blue);
         background: var(--blue-bg);
+      }
+      #meetingToggle[aria-pressed='true'] {
+        color: #e4d7ff;
+        background: color-mix(in srgb, var(--antigravity) 24%, var(--field));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--antigravity) 55%, transparent);
       }
       #reference {
         display: flex;
@@ -1136,7 +1212,9 @@
       <div class="model-settings" id="modelSettings">
         <h3>AI별 모델 · 추론 정도</h3>
         <div id="modelList"></div>
-        <p>Antigravity가 이미지를 처리할 때는 ACP 세션 모델을 사용합니다.</p>
+        <button type="button" id="verifyModels" class="verify-btn">모델 · 추론 적용 검사</button>
+        <div id="modelCheckResult" class="model-check" hidden></div>
+        <p>Antigravity 이미지 분석(ACP)에서도 선택한 모델·추론이 세션 모델로 적용됩니다.</p>
       </div>
       <label><input type="checkbox" id="share" />현재 Lightroom 사진(미리보기 + 조회 가능한 보정값) 공유</label>
       <p>
@@ -1188,6 +1266,15 @@
           <h1>어떤 톤을 찾고 계세요?</h1>
           <p>원하는 분위기를 말해 주세요.<br />여러 AI의 보정 제안을 비교할 수 있어요.</p>
           <div id="ideas" aria-label="예시 질문">
+            <button
+              class="example"
+              data-conference="true"
+              data-question="현재 사진에 가장 잘 어울리는 필름/색감 레퍼런스를 AI끼리 회의해서 정하고 보정 미리보기를 만들어 줘"
+            >
+              <svg class="ico"><use href="#i-people" /></svg>AI 3명이 회의해 레퍼런스와 보정안 찾기<svg class="ico">
+                <use href="#i-arrow" />
+              </svg>
+            </button>
             <button
               class="example"
               data-question="역광 인물 사진에서 배경의 밝은 부분은 살리고 얼굴의 피부톤을 자연스럽게 보정하려면 어떻게 할까요?"
@@ -1252,6 +1339,14 @@
           aria-describedby="hint"
         ></textarea>
         <div class="bar">
+          <button
+            class="option"
+            id="meetingToggle"
+            title="Codex·Claude·Antigravity가 서로 회의해 레퍼런스를 찾고 보정 미리보기를 만듭니다"
+            aria-pressed="false"
+          >
+            <svg class="ico"><use href="#i-people" /></svg>AI 회의
+          </button>
           <button class="option" id="shareToggle" title="현재 Lightroom 사진과 전체 보정 수치를 AI에게 공유" aria-pressed="false">
             <svg class="ico"><use href="#i-tune" /></svg>현재 사진
           </button>
@@ -1290,7 +1385,8 @@
       let agents = [],
         busy = false,
         pending = false,
-        connected = false;
+        connected = false,
+        meetingMode = false;
       const savedModels = (() => {
         try {
           return JSON.parse(localStorage.getItem('lightloom.models') || '{}') || {};
@@ -1511,27 +1607,34 @@
         $('all').lastElementChild.textContent = explicit ? '@지목 중' : all ? '선택 해제' : '전체 선택';
         $('all').setAttribute('aria-pressed', String(all));
         $('audience').textContent = explicit ? '대상을 바꾸려면 @이름을 지우세요' : '참여 AI';
-        input.placeholder =
-          ids.length === 1 && !invalid
+        input.placeholder = meetingMode
+          ? '원하는 분위기를 적거나 바로 전송해 AI 회의를 시작하세요'
+          : ids.length === 1 && !invalid
             ? name(ids[0]) + '에게 물어보세요'
             : ids.length
               ? '선택한 AI에게 물어보세요'
               : '받을 AI를 선택하세요';
-        $('send').disabled =
-          busy || pending || (!reference && !input.value.trim()) || invalid || !active.length;
+        $('send').disabled = meetingMode
+          ? busy || pending || !available.length
+          : busy || pending || (!reference && !input.value.trim()) || invalid || !active.length;
         $('attach').disabled = $('remove').disabled = pending;
         $('attach').setAttribute('aria-pressed', String(!!reference));
         $('shareToggle').setAttribute('aria-pressed', String($('share').checked));
+        $('meetingToggle').setAttribute('aria-pressed', String(meetingMode));
         $('status').disabled = busy || pending;
         for (const b of feed.querySelectorAll('.action'))
           b.disabled = busy || pending || b.dataset.used === 'true';
-        const warning = invalid
-          ? '@codex · @claude · @antigravity · @all 중 선택하세요'
-          : !ids.length
-            ? '받을 AI를 한 명 이상 선택하세요'
-            : missing.length
-              ? missing.map((a) => a.name).join(', ') + ' 실행 파일이 없습니다'
-              : '';
+        const warning = meetingMode
+          ? !available.length
+            ? '사용 가능한 AI 실행 파일이 없습니다'
+            : ''
+          : invalid
+            ? '@codex · @claude · @antigravity · @all 중 선택하세요'
+            : !ids.length
+              ? '받을 AI를 한 명 이상 선택하세요'
+              : missing.length
+                ? missing.map((a) => a.name).join(', ') + ' 실행 파일이 없습니다'
+                : '';
         const attachments = [
           $('share').checked ? '현재 Lightroom 사진 + 전체 보정값' : '',
           reference ? '레퍼런스 1장' : '',
@@ -1540,17 +1643,19 @@
         hint.classList.toggle('warn', !!warning);
         const detail =
           warning ||
-          (attachments.length
-            ? attachments.join(' + ') + ' · 선택한 AI에게 전송'
-            : explicit
-              ? ids.map(name).join(' · ') + '에게 전송'
-              : '현재 사진 공유 꺼짐 (하단 "현재 사진"을 켜면 자동 연동)');
+          (meetingMode
+            ? 'AI 회의 · 현재 사진 정보와 미리보기 또는 첨부 이미지를 AI 3명에게 전송합니다.'
+            : attachments.length
+              ? attachments.join(' + ') + ' · 선택한 AI에게 전송'
+              : explicit
+                ? ids.map(name).join(' · ') + '에게 전송'
+                : '현재 사진 공유 꺼짐 (하단 "현재 사진"을 켜면 자동 연동)');
         if (hint.textContent !== detail)
           hint.replaceChildren(
             icon(
               warning
                 ? 'info'
-                : explicit
+                : meetingMode || explicit
                   ? 'people'
                   : reference
                     ? 'clip'
@@ -1560,7 +1665,11 @@
             ),
             document.createTextNode(detail),
           );
-        const label = active.length ? active.map(name).join(', ') + '에게 보내기' : '보내기';
+        const label = meetingMode
+          ? 'AI 회의 시작'
+          : active.length
+            ? active.map(name).join(', ') + '에게 보내기'
+            : '보내기';
         $('send').title = label + ' (Enter)';
         $('send').setAttribute('aria-label', label);
       }
@@ -1666,7 +1775,8 @@
           meta.append(
             make(
               'span',
-              (m.targets || []).map(name).join(' · ') +
+              (m.conference ? 'AI 회의 · ' : '') +
+                (m.targets || []).map(name).join(' · ') +
                 (m.shared ? ' · Lightroom 사진' : m.attached ? ' · 레퍼런스 1장' : ''),
             ),
             clock(m.ts),
@@ -1675,16 +1785,40 @@
         } else {
           const author = make('div', '', 'author');
           author.append(badge(m.agentId), make('bdi', name(m.agentId)));
+          if (m.stage) author.append(make('span', m.stage, 'stage-tag'));
+          if (m.model) {
+            const agentObj = agents.find((a) => a.id === m.agentId);
+            const presetLabel = agentObj?.presets?.find((p) => p.value === m.model)?.label || m.model;
+            const shortModel = presetLabel.replace(/\s*\(Gemini [^)]+\)/, '');
+            const effortText = m.effort ? ' · ' + m.effort : '';
+            author.append(make('span', shortModel + effortText, 'model-tag'));
+          }
           author.append(clock(m.ts));
           el.append(author, prose(m.text, !m.problem));
         }
         if (m.changes) {
           el.append(
             changeTable(m.changes),
-            make('p', '슬라이더 변경에 적용 전 스냅샷이 저장됩니다. 기능 실행은 스냅샷으로 복구되지 않을 수 있습니다.', 'note'),
+            make(
+              'p',
+              m.applied
+                ? '적용 전 스냅샷이 저장되었습니다. 필요 시 아래 버튼으로 원래대로 되돌릴 수 있습니다.'
+                : '슬라이더 변경에 적용 전 스냅샷이 저장됩니다. 기능 실행은 스냅샷으로 복구되지 않을 수 있습니다.',
+              'note',
+            ),
           );
         }
-        if (m.proposal || m.changes) {
+        if (m.applied && m.restorable) {
+          const b = make('button', '원래대로 되돌리기 (스냅샷 복원)', 'action');
+          b.prepend(icon('history'));
+          b.disabled = busy;
+          b.onclick = () => {
+            if (busy || pending) return;
+            $('notice').textContent = '';
+            post('restore', { id: m.id });
+          };
+          el.append(b);
+        } else if (m.proposal || (m.changes && !m.applied)) {
           const b = make('button', m.changes ? '적용 승인 창 열기' : '보정값 미리보기', 'action');
           b.prepend(icon(m.changes ? 'arrow' : 'tune'));
           b.disabled = busy;
@@ -1746,6 +1880,28 @@
             refresh();
             post('status');
             break;
+          case 'modelCheck': {
+            const box = $('modelCheckResult');
+            const btn = $('verifyModels');
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = '모델 · 추론 적용 검사';
+            }
+            if (box) {
+              box.replaceChildren();
+              box.hidden = false;
+              for (const item of e.report || []) {
+                const row = make('div', '', 'check-item ' + (item.ok ? 'ok' : 'fail'));
+                row.append(
+                  make('strong', `${item.name} · ${item.model} (${item.effort})`),
+                  document.createTextNode(' — ' + (item.detail || '')),
+                );
+                if (item.cliFlags) row.append(make('code', item.cliFlags));
+                box.append(row);
+              }
+            }
+            break;
+          }
           case 'edits':
             showEdits(e);
             break;
@@ -1837,6 +1993,16 @@
         $('share').checked = !$('share').checked;
         refresh();
       };
+      $('meetingToggle').onclick = () => {
+        meetingMode = !meetingMode;
+        refresh();
+      };
+      $('verifyModels').onclick = () => {
+        const btn = $('verifyModels');
+        btn.disabled = true;
+        btn.textContent = '검사 중…';
+        post('verifyModels', { models: { ...savedModels }, efforts: { ...savedEfforts } });
+      };
       $('attach').onclick = () => post('chooseReference');
       $('remove').onclick = () => {
         setReference();
@@ -1852,6 +2018,14 @@
       document.querySelectorAll('.example').forEach(
         (b) =>
           (b.onclick = () => {
+            if (b.dataset.conference === 'true') {
+              meetingMode = true;
+              input.value = b.dataset.question;
+              fit();
+              refresh();
+              input.focus();
+              return;
+            }
             const previous = input.value.trim();
             const prefix =
               previous &&
@@ -1871,8 +2045,19 @@
         $('notice').textContent = '';
         pending = true;
         refresh();
+        const rawText = input.value;
+        const isSlashMeeting = /^\s*(?:\/|@)회의(?=\s|$)/.test(rawText);
+        if (meetingMode || isSlashMeeting) {
+          post('conference', {
+            text: rawText.replace(/^\s*(?:\/|@)회의\s*/, ''),
+            models: { ...savedModels },
+            efforts: { ...savedEfforts },
+            reference,
+          });
+          return;
+        }
         post('ask', {
-          text: input.value,
+          text: rawText,
           ids: [...selected],
           share: $('share').checked,
           models: { ...savedModels },

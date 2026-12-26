@@ -2,7 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { room, bridge, targets } from './room.mjs';
-import { ids, parseReply, sanitizeModel, sanitizeEffort, resolveAntigravityModel, MODEL_PRESETS } from './providers.mjs';
+import {
+  ids,
+  parseReply,
+  sanitizeModel,
+  sanitizeEffort,
+  resolveAntigravityModel,
+  buildCliInvocation,
+  matchAgyCatalogEntry,
+  parseAgyModelsOutput,
+  findPhotoReferences,
+  MODEL_PRESETS,
+} from './providers.mjs';
 
 test('Explicit mentions replace selection, @all includes only active agents', () => {
   assert.deepEqual(ids, ['codex', 'claude', 'antigravity']);
@@ -225,6 +236,7 @@ test('MODEL_PRESETS restrict to requested families, sanitizeModel/sanitizeEffort
 
   assert.equal(sanitizeEffort('codex', 'ultra'), 'ultra');
   assert.equal(sanitizeEffort('codex', '--inject'), 'medium');
+  assert.equal(sanitizeEffort('claude', 'xhigh'), 'xhigh');
   assert.equal(sanitizeEffort('claude', 'max'), 'max');
   assert.equal(sanitizeEffort('claude', 'ultra'), 'medium');
   assert.equal(sanitizeEffort('antigravity', 'xhigh'), 'xhigh');
@@ -232,6 +244,29 @@ test('MODEL_PRESETS restrict to requested families, sanitizeModel/sanitizeEffort
   assert.equal(resolveAntigravityModel('Gemini Helium', 'xhigh'), 'Gemini Helium (XHigh)');
   assert.equal(resolveAntigravityModel('Gemini Neon', 'low'), 'Gemini Neon (Low)');
   assert.equal(resolveAntigravityModel('Gemini Carbon', 'xhigh'), 'Gemini Carbon (High)');
+
+  // Verify exact CLI invocations generated for each AI + effort setting
+  const codexInv = buildCliInvocation('codex', { model: 'gpt-6.2-sol', effort: 'high' });
+  assert.ok(codexInv.args.includes('--model') && codexInv.args.includes('gpt-6.2-sol'));
+  assert.ok(codexInv.args.includes('-c') && codexInv.args.includes('model_reasoning_effort="high"'));
+
+  const claudeInv = buildCliInvocation('claude', { model: 'claude-opus-5-6', effort: 'max' });
+  assert.ok(claudeInv.args.includes('--model') && claudeInv.args.includes('claude-opus-5-6'));
+  assert.ok(claudeInv.args.includes('--effort') && claudeInv.args.includes('max'));
+  assert.equal(claudeInv.envExtra.CLAUDE_CODE_EFFORT_LEVEL, 'max');
+
+  const parsedCatalog = parseAgyModelsOutput(
+    '• gemini-4-neon-high  Gemini Neon (High)\n• gemini-4-carbon-high  Gemini Carbon (High)\n• gemini-helium-xhigh  Gemini Helium (XHigh)\n',
+  );
+  assert.equal(matchAgyCatalogEntry(parsedCatalog, 'Gemini Neon', 'high').modelId, 'gemini-4-neon-high');
+  assert.equal(matchAgyCatalogEntry(parsedCatalog, 'Gemini Carbon', 'xhigh').modelId, 'gemini-4-carbon-high');
+  const agyInv = buildCliInvocation('antigravity', {
+    model: 'Gemini Helium',
+    effort: 'xhigh',
+    prompt: 'hi',
+    agyCatalog: parsedCatalog,
+  });
+  assert.ok(agyInv.args.includes('--model') && agyInv.args.includes('gemini-helium-xhigh'));
 
   const seen = {};
   const r = room(
@@ -255,4 +290,70 @@ test('MODEL_PRESETS restrict to requested families, sanitizeModel/sanitizeEffort
     claude: { model: 'claude-opus-5-6', effort: 'max' },
     antigravity: { model: 'Gemini Helium', effort: 'xhigh' },
   });
+});
+
+test('AI conference runs 3-round reference discovery, cross-review, consensus apply, and snapshot restore', async () => {
+  const refs = await findPhotoReferences('코닥 포트라 인물 필름 감성', null, null);
+  assert.ok(refs.length >= 1 && refs[0].name.includes('Portra'));
+
+  const dispatched = [];
+  const prompts = [];
+  const r = room(
+    () => {},
+    async (name, args) => {
+      dispatched.push([name, args]);
+      if (name === 'lr_get_current_photo') return { photo: { stateFingerprint: 'fp-conf' } };
+      if (name === 'lr_get_adjustments') return { stateFingerprint: 'fp-conf', categories: { light: values } };
+      if (name === 'lr_view_and_tool') return { ok: false };
+      if (name === 'lr_get_parameter_range') return { ok: true };
+      if (name === 'lr_preview_edit_plan')
+        return {
+          plan: {
+            planId: 'conf-p1',
+            planHash: 'conf-h1',
+            photoFingerprint: 'fp-conf',
+            changes: [{ parameter: 'Exposure2012', before: 0, after: 0.35 }],
+          },
+        };
+      if (name === 'lr_apply_edit_plan') return { ok: true, preEditSnapshotId: 'snap_conf_01' };
+      if (name === 'lr_restore_snapshot') return { ok: true };
+      return { ok: true };
+    },
+    async (id, prompt) => {
+      prompts.push({ id, prompt });
+      if (id === 'codex') return '빛과 하이라이트를 부드럽게 정리하는 방향이 좋습니다.';
+      if (id === 'claude') return 'Kodak Portra 400 레퍼런스를 추천합니다.';
+      return '확정 레퍼런스: Kodak Portra 400\nLR_DELTA {"Exposure2012":0.35}';
+    },
+    {
+      findReferences: async () => [{ source: 'curated', name: 'Kodak Portra 400', notes: 'Warm film' }],
+    },
+  );
+
+  await r.act({
+    action: 'conference',
+    text: '따뜻한 인물 필름 느낌으로 보정해줘',
+    autoApply: true, // Legacy clients must still receive a preview.
+    models: { codex: 'gpt-6.3-astra', claude: 'claude-sonnet-5-6', antigravity: 'Gemini Neon' },
+    efforts: { codex: 'high', claude: 'medium', antigravity: 'high' },
+  });
+
+  // 2 in Round 1 + 2 in Round 2 + 1 in Round 3 = 5 AI turns
+  assert.equal(prompts.length, 5);
+  assert.ok(prompts[2].prompt.includes('Kodak Portra 400 레퍼런스'));
+  assert.ok(prompts[4].prompt.includes('빛과 하이라이트를 부드럽게'));
+  assert.ok(!dispatched.some(([n]) => n === 'lr_apply_edit_plan'));
+  const preview = r.messages.find((m) => m.stage === '회의 합의 미리보기');
+  assert.ok(preview?.changes?.length);
+  await r.act({ action: 'apply', id: preview.id });
+  assert.ok(dispatched.some(([n]) => n === 'lr_apply_edit_plan'));
+
+  const appliedCard = r.messages.find((m) => m.applied);
+  assert.ok(appliedCard?.restorable);
+  assert.equal(JSON.stringify(appliedCard).includes('snap_conf_01'), false);
+
+  await r.act({ action: 'restore', id: appliedCard.id });
+  assert.ok(
+    dispatched.some(([n, a]) => n === 'lr_restore_snapshot' && a.snapshotId === 'snap_conf_01'),
+  );
 });

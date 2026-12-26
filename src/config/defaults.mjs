@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const SERVER_NAME = 'lightroom-controller-mcp';
-export const SERVER_VERSION = '1.3.0';
+export const SERVER_VERSION = '1.4.0';
 export const CONTROLLER_APP_NAME = 'Lightroom Controller MCP';
 
 export const DEFAULT_LIGHTROOM_PORT = 7682;
