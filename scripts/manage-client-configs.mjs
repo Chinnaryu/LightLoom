@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const SERVER_KEY = 'lightroom-controller';
 
@@ -227,7 +228,7 @@ function parseArgs(argv) {
     action: argv[0] || 'status',
     home: os.homedir(),
     nodeBin: process.execPath,
-    serverPath: path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'server.mjs'),
+    serverPath: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'server.mjs'),
     allowWrites: false,
     noDialog: false,
     dryRun: false,
@@ -258,7 +259,7 @@ function runCli() {
     return arr;
   };
 
-  if (opts.action === 'status') {
+  if (opts.action === 'status' || opts.action === 'check') {
     const report = {
       codex: { path: paths.codex, ...inspectCodexToml(paths.codex) },
       claudeCode: { path: paths.claudeCode, ...inspectJsonServer(paths.claudeCode) },
@@ -266,6 +267,22 @@ function runCli() {
       gemini: { path: paths.gemini, ...inspectJsonServer(paths.gemini) },
       antigravity: { path: paths.antigravity, ...inspectJsonServer(paths.antigravity) },
     };
+    for (const [client, config] of Object.entries(report)) {
+      let server = config.entry?.args?.[0];
+      if (config.snippet) {
+        const match = config.snippet.match(/^\s*args\s*=\s*\[\s*("(?:[^"\\]|\\.)*")/m);
+        if (match) {
+          try { server = JSON.parse(match[1]); } catch { /* Custom TOML syntax */ }
+        }
+      }
+      const absolute = typeof server === 'string' && path.isAbsolute(server);
+      const serverExists = absolute ? !!fs.statSync(server, { throwIfNoEntry: false })?.isFile() : null;
+      report[client] = { registered: config.registered, serverExists };
+      if (opts.action === 'check' && config.registered && serverExists === false) {
+        process.stderr.write(`Missing Lightroom MCP server for ${client}. Re-register from the current folder.\n`);
+        process.exitCode = 2;
+      }
+    }
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return;
   }
@@ -327,7 +344,7 @@ function runCli() {
   throw new Error(`Unknown action: ${opts.action}`);
 }
 
-const selfPath = fs.realpathSync(new URL(import.meta.url).pathname);
+const selfPath = fs.realpathSync(fileURLToPath(import.meta.url));
 const argvPath = process.argv[1] ? fs.realpathSync(process.argv[1]) : '';
 if (selfPath === argvPath) {
   try {

@@ -117,3 +117,27 @@ test('Compatibility: install.sh and uninstall.sh update all 6 client configs wit
     fs.rmSync(fakeHome, { recursive: true, force: true });
   }
 });
+
+test('Registration handles Unicode paths and detects moved servers without printing settings', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lr-check-'));
+  try {
+    const root = path.join(home, '라이트룸 설치');
+    const manager = path.join(root, 'scripts', 'manage-client-configs.mjs');
+    fs.mkdirSync(path.dirname(manager), { recursive: true });
+    fs.copyFileSync(path.join(PROJECT_DIR, 'scripts', 'manage-client-configs.mjs'), manager);
+    const server = path.join(root, 'server.mjs');
+    fs.writeFileSync(server, '');
+    const run = (action) => execFileSync(process.execPath, [manager, action, '--home', home], {
+      encoding: 'utf8', stdio: 'pipe',
+    });
+    run('install');
+    const report = JSON.parse(run('check'));
+    assert.equal(Object.keys(report).length, 5);
+    for (const item of Object.values(report)) assert.deepEqual(item, { registered: true, serverExists: true });
+    fs.renameSync(server, server + '.moved');
+    assert.throws(() => run('check'), (err) => err.status === 2 && /codex/.test(err.stderr) && /claudeCode/.test(err.stderr));
+    assert.equal(JSON.parse(run('status')).antigravity.serverExists, false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

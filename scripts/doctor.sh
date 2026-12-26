@@ -57,7 +57,7 @@ fi
 # 4. Adobe Lightroom (Cloud Desktop)
 LR_APP="/Applications/Adobe Lightroom CC/Adobe Lightroom.app"
 if [[ -d "$LR_APP" ]]; then
-  LR_VER="$(defaults read "$LR_APP/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || echo unknown)"
+  LR_VER="$(plutil -extract CFBundleShortVersionString raw "$LR_APP/Contents/Info.plist" 2>/dev/null || echo unknown)"
   ok "Adobe Lightroom installed (version $LR_VER)"
 else
   warn "Adobe Lightroom CC app not found at $LR_APP"
@@ -121,7 +121,9 @@ done
 echo ""
 echo "--- MCP Client Configuration Registration ---"
 if [[ -n "$NODE_BIN" ]]; then
-  "$NODE_BIN" "$MANAGER_PATH" status --home "$TARGET_HOME"
+  if ! "$NODE_BIN" "$MANAGER_PATH" check --home "$TARGET_HOME"; then
+    fail "Check the registered server paths and client configuration. See docs/USAGE.md."
+  fi
 fi
 
 # 7. MCP STDIO Handshake Smoke Test

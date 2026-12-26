@@ -1,6 +1,6 @@
 {
   "name": "lightroom-controller-mcp",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Secure, local-first MCP STDIO server for Adobe Lightroom (Cloud Desktop) on macOS Apple Silicon",
   "type": "module",
   "main": "server.mjs",

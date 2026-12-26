@@ -200,6 +200,7 @@ npm run studio:start
 
 | 증상 | 조치 |
 |---|---|
+| `Missing Lightroom MCP server` | 옮긴 프로젝트 폴더에서 기존에 선택한 승인 옵션과 등록 대상으로 `bash scripts/install.sh`를 다시 실행한 뒤 AI 앱을 재시작합니다. |
 | 연결 시간 초과 (`TIMEOUT`) | 한 번 더 시도합니다. 처음이라면 Lightroom의 허용 창을 확인합니다. 그래도 안 되면 Lightroom을 재시작합니다. |
 | 포트를 찾지 못함 | **외부 컨트롤러 활성화**를 확인하고 Lightroom을 재실행합니다. |
 | 도구가 안 보이거나 15개만 보임 | AI 앱과 대화를 새로 시작합니다. |
